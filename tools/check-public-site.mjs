@@ -1,8 +1,10 @@
 // Verify the deployed files, not just the build output: a missing nested page must fail release checks.
 import assert from "node:assert/strict";
 
-const origin = new URL(process.argv[2] ?? "https://ss14mapper.forged.by").origin;
-const canonicalOrigin = "https://ss14mapper.forged.by";
+import { siteOrigin } from "./site-origin.mjs";
+
+const canonicalOrigin = siteOrigin(process.env.MAPPER_SITE_URL || process.argv[2]);
+const origin = siteOrigin(process.argv[2] || canonicalOrigin);
 const routes = ["/", "/ru/", "/guide/", "/guide/ru/"];
 
 async function read(path) {

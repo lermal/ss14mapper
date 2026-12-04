@@ -64,8 +64,11 @@ These links work through the frontend build. You do not need new nginx rules for
 
 Deploy **both projects**: `ss14mapper` and `ss14mapper-api`.
 
-1. Update the API code and set `MAPPER_SITE_URL` to your public frontend origin
-   (`https://ss14mapper.forged.by` for the upstream site).
+When changing domains, first follow the [migration checklist](domain-migration.md):
+authentication cookies, CORS, OAuth, pack URLs and `VITE_API_URL` must match the new
+hosts. The instructions below assume those deployment settings are already correct.
+
+1. Update the API code and set `MAPPER_SITE_URL` to the same public frontend origin used by the build.
    Keep your authentication, CORS and `MAINTAINER_GITHUB_IDS` settings.
 2. In the API directory, run:
 
@@ -80,7 +83,7 @@ Deploy **both projects**: `ss14mapper` and `ss14mapper-api`.
    guides with the slug `getting-started`. Repeated runs skip items with that slug
    and preserve your edits. Skip the import if you want to start with an empty list.
    Empty sections have a `noindex` meta tag.
-3. Build the frontend with `npm run build` and your existing `VITE_API_URL` setting.
+3. Build the frontend with `npm run build` with `MAPPER_SITE_URL` and `VITE_API_URL` exported.
    Deploy the entire `dist/` directory, including `admin/content/index.html`
    and `content.css`.
 4. In nginx, replace `public-discovery-server.conf` with `tools/nginx/content-server.conf`.
@@ -100,11 +103,9 @@ Deploy **both projects**: `ss14mapper` and `ss14mapper-api`.
    `Cache-Control: no-cache` for public HTML and the sitemap.
 7. Open `/guide/`, `/guide/ru/` and `/faq/`, then create a draft through the content
    manager. After importing the guides, check the upstream deployment with
-   `npm run check-site -- https://ss14mapper.forged.by`.
+   `npm run check-site`.
    Confirm that the sitemap includes published articles and excludes drafts.
-   For a deployment on another domain, update the canonical URLs, language links,
-   robots sitemap URL and the expected origin in the public-page checks to match
-   that domain before running the checks against it.
+
 
 Allow request bodies of at least 6 MB through the API and its reverse proxy.
 In PHP, set `upload_max_filesize` to at least 5 MB and `post_max_size` to a larger
@@ -147,7 +148,6 @@ These rules are already in `tools/nginx/content-server.conf`. Do not add duplica
 locations if you include that file. Preserve your server's security headers according
 to the `add_header` inheritance rules in your nginx version.
 Run `sudo nginx -t`, then `sudo systemctl reload nginx`.
-Run `npm run check-site -- https://ss14mapper.forged.by` to check the upstream
-site, including the content manager URL used by the account menu. For another
-domain, adjust the expected origin as described in **Production setup**.
+Run `npm run check-site` to check the upstream
+site, including the content manager URL used by the account menu. Use the same build environment for this check.
 To publish articles and FAQ answers, configure the API routes from that section.

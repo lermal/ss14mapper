@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import sharp from "sharp";
 
-const origin = "https://ss14mapper.forged.by";
+import { siteOrigin } from "./site-origin.mjs";
+
+const origin = siteOrigin();
 const dist = new URL("../dist/", import.meta.url);
 const routes = ["/", "/ru/", "/guide/", "/guide/ru/"];
 const read = (path) => readFile(new URL(path, dist), "utf8");

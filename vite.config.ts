@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Connect, Plugin } from "vite";
+import { siteOrigin } from "./tools/site-origin.mjs";
 import { defineConfig } from "vitest/config";
 
 const corpus = process.env.SS14MAPPER_CORPUS ?? path.resolve(import.meta.dirname, "../ss14mapper-corpus");
@@ -40,9 +41,47 @@ function localData(): Plugin {
     };
 }
 
+/** Render public metadata using the same origin in HTML, robots.txt and the sitemap. */
+function discovery(): Plugin {
+    let origin: string;
+    const routes = ["/", "/ru/", "/guide/", "/guide/ru/"];
+    function files() {
+        return {
+            "/robots.txt": `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`,
+            "/sitemap.xml": `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+                routes.map(route => `  <url><loc>${origin}${route}</loc></url>`).join("\n") + "\n</urlset>\n",
+        };
+    }
+    return {
+        name: "mapper-public-metadata",
+        configResolved(config) {
+            origin = siteOrigin(process.env.MAPPER_SITE_URL || (config.command === "serve" ? "http://127.0.0.1:8767" : undefined));
+        },
+        transformIndexHtml: {
+            order: "pre",
+            handler: html => html.replaceAll("__MAPPER_SITE_ORIGIN__", origin),
+        },
+        generateBundle() {
+            for (const [pathname, source] of Object.entries(files())) {
+                this.emitFile({ type: "asset", fileName: pathname.slice(1), source });
+            }
+        },
+        configureServer(server) {
+            for (const [pathname, body] of Object.entries(files())) {
+                if (pathname === "/sitemap.xml" && contentApi) continue;
+                server.middlewares.use((req, res, next) => {
+                    if (req.url?.split("?")[0] !== pathname) return next();
+                    res.setHeader("Content-Type", pathname.endsWith(".xml") ? "application/xml" : "text/plain; charset=utf-8");
+                    res.end(body);
+                });
+            }
+        },
+    };
+}
+
 export default defineConfig({
     appType: "mpa",
-    plugins: [localData()],
+    plugins: [localData(), discovery()],
     build: {
         target: "es2022",
         sourcemap: true,

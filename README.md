@@ -1,132 +1,101 @@
 # SS14 Mapper
 
-Map editor for [Space Station 14](https://spacestation14.com) that runs in the browser: open a map of a
-shuttle, point of interest or station from any fork, edit it and save a file the game loads, without
-building and running the game client and server.
-
-Status: early prototype.
-
-## AI in development
-
-AI tools helped write code and tests for parts of SS14 Mapper. The project maintainer decides what gets merged and released.
+Edit [Space Station 14](https://spacestation14.com) maps in your browser. Choose the fork that the map belongs to, open a shuttle, station or point of interest, then download your edits as a YAML file for the game. You can work on a map without building the game client or starting a server. The editor is an early prototype.
 
 ## Development
 
-```bash
+From the repository root, install the dependencies and start the editor:
+
+```sh
 npm ci
-npm run dev      # local editor
-npm test         # tests
-npm run build    # static site in dist/
+npm run dev
 ```
 
-The dev server listens on `127.0.0.1:8767`. In a VS Code Remote SSH window, open the
-**Ports** panel, choose **Forward a Port**, and enter `8767`. Open the forwarded
-address in your browser; open `/ru/` for Russian. Keep `npm run dev` running
-in the remote terminal. Local asset packs load through the same port.
+Open `http://127.0.0.1:8767/` for English or `http://127.0.0.1:8767/ru/` for Russian. In VS Code Remote SSH, keep the dev server running in the remote terminal. Under **Ports → Forward a Port**, enter `8767` and open the forwarded address. You can use that port for asset packs too.
 
-Tests that read real maps use a corpus outside the repository; see `tools/corpus.mjs`. Set `SS14MAPPER_ENGINE` to a RobustToolbox checkout to also compare the noise port with the engine's source.
+To load a fork in the local editor, add its ID to [tools/forks.json](tools/forks.json) if needed. Put its pack under `../ss14mapper-corpus/packs/<id>/`, or point `SS14MAPPER_PACKS` at the directory containing the pack directories. Each pack needs a `manifest.json`. See [Asset packs](#asset-packs) to build one.
+
+Run the tests and make a local build with:
+
+```sh
+npm test
+MAPPER_SITE_URL=http://127.0.0.1:8767 npm run build
+```
+
+For tests that use real maps, see [the corpus tool](tools/corpus.mjs). Set `SS14MAPPER_ENGINE` to a RobustToolbox checkout to compare the noise implementation with the engine source.
 
 ## Public site hosting
 
-`npm run build` writes the editor, static mapping guide, robots file, sitemap and share image to `dist/`, then checks the public HTML and metadata. Serve that directory with nginx's `mime.types`. Include [the query rules](tools/nginx/public-discovery-http.conf) under `http` and [the public routes](tools/nginx/public-discovery-server.conf) in the mapper's `server` block. Merge them with existing locations and retain the site's HTTPS redirect, API, asset pack and hashed asset handling. If security headers are inherited from the server block, explicitly preserve them in the locations that set their own headers.
+Export `MAPPER_SITE_URL` (the public editor origin) and `VITE_API_URL` (the API origin) in your build environment. Keep deployment values in a private file outside the repository. Run `npm run build` and publish the contents of `dist/`, including the nested HTML files. The build checks the HTML, canonical and language links, sitemap, robots.txt and share image.
 
-If a Cloudflare Cache Rule overrides origin caching or ignores query strings, configure it to bypass cache for the editor and guide HTML paths, including the aliases. Keep Cloudflare's managed robots configuration and verify that its final response includes the sitemap directive from the origin. The editor's `noindex` header tells crawlers how to index state URLs. Anyone who has such a URL can still request it.
+Serve `dist/` with nginx's `mime.types`. Include the [query rules](tools/nginx/public-discovery-http.conf) in the `http` block. Choose the routes for your guide:
 
-After applying the rules, check the origin and the Cloudflare response. Request `/?fork=upstream&open=`, then `/` and `/?fork=upstream`. Only the first should return `X-Robots-Tag: noindex` and `Cache-Control: private, no-store`. Check that `/index.html?map=example` redirects to `/?map=example`, `/guide` redirects to `/guide/` and nonexistent routes and assets return HTTP 404.
+- **Static guide:** include the [public routes](tools/nginx/public-discovery-server.conf) in the site's `server` block. Serve both `/ru/` and `/guide/ru/` along with their English counterparts.
+- **Guides and FAQ from the CMS:** deploy the Laravel API alongside the frontend. Follow the [content setup instructions](docs/content-management.md) to import the guide, route articles and the sitemap to Laravel, and back up the content. Maintainers can open **Guides and FAQ…** in the account menu to preview Markdown, save drafts, publish and reorder entries.
 
-Publish the **entire** `dist/` directory, including `ru/index.html`, `guide/index.html` and
-`guide/ru/index.html`. Updating only the root HTML and `assets/` leaves nested pages missing.
-Build with the site's existing `VITE_API_URL` setting so accounts and hosted builds remain enabled.
-The public nginx routes must include both `/ru/` and `/guide/ru/`; keep the existing API
-and pack locations. Validate the updated nginx configuration with `nginx -t` before reloading it.
-If Cloudflare cached a previous 404, purge the affected URL after the origin returns 200.
-Run `npm run check-site -- https://ss14mapper.forged.by` after publishing; it checks all four
-public pages, their canonical and language links, the sitemap, and the robots sitemap directive.
-Run the same check against the origin to distinguish a missing deployment file from a cached response.
+Keep the HTTPS redirect and the routes for the API, packs and hashed assets. In locations with their own `add_header` directives, preserve the security headers from the server block. Run `nginx -t` before reloading nginx.
 
-The English homepage is `/` and the Russian homepage is `/ru/`. Each has its own static
-HTML, canonical and reciprocal `hreflang` links. The page language takes precedence over
-browser preferences; legacy `?lang=…` links still override it. The language selector moves
-between the canonical home routes while preserving the open map and other query parameters.
+### Check the deployment
 
-## Guides and FAQ
+Run `npm run check-site` with the build environment. It checks the four public pages, the language links, the sitemap directive in robots.txt and the content manager entry point. For a domain change, follow the [migration checklist](docs/domain-migration.md) before redirecting the old site. It covers sign-in cookies and maps people have saved in their browsers.
 
-Open **Guides and FAQ…** in the maintainer account menu to write in Markdown,
-preview edits, save drafts and publish. Set the order with Move up and Move down.
+Check these URLs at the origin and through Cloudflare:
 
-Deploy the frontend and Laravel API together. Follow the [setup and authoring
-instructions](docs/content-management.md) to migrate the database, import the
-existing guide, configure nginx and back up content. Replace the static guide
-routes above with the CMS routes from that document.
+| Request | Expected response |
+| --- | --- |
+| `/?fork=upstream&open=` | `X-Robots-Tag: noindex` and `Cache-Control: private, no-store`. Anyone with the URL can still open it. |
+| `/` and `/?fork=upstream` | Indexable HTML with `Cache-Control: no-cache`, including after a visit to a map URL. |
+| `/index.html?map=example` | Redirect to `/?map=example`, keeping the map parameter. |
+| `/guide` | Redirect to `/guide/`. |
+| Missing page or asset | HTTP 404. |
+
+If a Cloudflare rule ignores query strings or overrides the origin's cache headers, bypass the cache for editor and guide HTML, including their aliases. Keep the sitemap directive in the robots.txt response that Cloudflare serves. For a cached 404, check that the origin serves the file before purging its URL.
 
 ## Interface translations
 
-Copy [`src/locales/en.json`](src/locales/en.json) to `src/locales/<language-tag>.json` (for example, `de.json`).
-Translate the values and keep the keys and interpolation tokens such as `{{1}}` and `{{count}}`.
-For pluralized keys, use the [i18next JSON v4 plural forms](https://www.i18next.com/translation-function/plurals) for the target language.
-Vite picks up new catalogs at build time. They appear in the language selector, and any missing translation falls back to English.
-The palette and the map's context menu use entity names, descriptions, suffixes, and tile names from the selected fork's Fluent resources.
-It tries the interface language and falls back to English for individual missing fields.
-Rebuild an asset pack to include these translations.
+Use `/` for the English editor and `/ru/` for Russian. Each page has its own canonical URL and links to the other language with `hreflang`. The page language takes precedence over the browser preference. An old bookmark with `?lang=…` overrides the page language. Switching languages keeps the open map and query parameters.
+
+To add a language, copy the [English catalog](src/locales/en.json) to `src/locales/<language-tag>.json`. Translate the values, keep the keys and tokens such as `{{1}}` and `{{count}}`, and use the [i18next plural forms](https://www.i18next.com/translation-function/plurals) for that language. Rebuild the editor to see the language in the selector. Missing entries use English.
+
+For entity names, descriptions, suffixes and tile names in the palette and context menu, edit the fork's Fluent resources and rebuild its asset pack. The editor uses English for fields the fork lacks in the selected language.
 
 ## Asset packs
 
-The editor draws maps and lists placeable entities from an asset pack built from a checkout of a fork.
-The builder works on any fork; which forks are built is configured in `tools/forks.json`.
+Build a pack from a checkout of the fork whose maps you want to edit. For example, with an upstream checkout at `../space-station-14`:
 
-```bash
-npm run build-pack -- --checkout /path/to/fork --out /path/to/packs/<id> --id <id> [--repo <url>]
+```sh
+npm run build-pack -- --checkout ../space-station-14 --out ../ss14mapper-corpus/packs/upstream --id upstream
 ```
 
-The checkout needs `Resources/{Prototypes,Textures,Locale}`, the root `Resources/*migration*.yml`, the
-`Content.*` sources (read as text: component categories, signal ports that systems add, grid and tile masses)
-and, from the `RobustToolbox` submodule, `Resources/EnginePrototypes` and `Robust.Shared.Maths/Color.cs`.
-Nothing in the checkout is executed.
+Pass `--repo` with the fork's repository URL to record its source. Include the fork's `Resources/{Prototypes,Textures,Locale}`, `Resources/*migration*.yml` and `Content.*` C# sources. From its pinned RobustToolbox checkout, include `Resources/EnginePrototypes`, `Robust.Shared.Maths/Color.cs` and the C# sources for engine component names. The builder reads the fork's code as text. It runs no code from the checkout.
 
-A pack is `manifest.json` plus files named by a hash of their content: prototypes with inheritance applied
-(only the components drawing, placing and device linking need), tiles, decals, entity and tile migrations,
-and texture pages (WebP, first frame of every direction of every RSI state). Rebuilding an unchanged checkout
-gives the same files.
+A pack contains `manifest.json` and files named by content hash. Building from the same inputs produces the same files.
 
-For device linking, every entity lists its signal ports (`ports.source`, `ports.sink`: those of its
-`DeviceLinkSource`/`DeviceLinkSink` plus the ones game systems add in C# to entities with certain components,
-such as doors), and keeps its `DeviceList` (configurators: air and fire alarms) and `DeviceNetwork`
-(`deviceNetId`, frequencies). The pack has the port prototypes (localised name, description, `defaultLinks`)
-and how the fork saves links and device lists (`devices`). For the centre of mass, entities with a physics
-body have its `mass` (fixture area × density) and `massCentre`, tiles their `mass` (ContentTileDefinition),
-and the pack the density of grid fixtures (`tileDensity`).
-
-The prototype index also has `componentNames`: every component type that entities of the fork can have (all component
-types used by entity prototypes before the pack drops most of them, plus the `[RegisterComponent]` classes found in the
-`Content.*` and `RobustToolbox/Robust.*` C# sources, read as text; the name is the class name without `Component`, or the
-`[ComponentProtoName]` override). It feeds the inspector's "Add component" list. Checkouts without the engine's C#
-sources lack the components only it registers.
+| Editor feature | Data in the pack |
+| --- | --- |
+| Drawing and placement | Entity prototypes with inheritance resolved, tiles, decals, entity and tile migrations, and WebP textures with the first frame of each direction in each RSI state. |
+| Device linking | Source and sink ports from prototypes and C# systems, port names and descriptions, `defaultLinks`, device lists for configurators such as air alarms, and network IDs and frequencies. The `devices` field describes how the fork saves links and lists. |
+| Centre of mass | Body `mass` from fixture area and density, `massCentre`, tile mass from the content tile definition, and grid fixture density in `tileDensity`. |
+| Inspector's **Add component** list | `componentNames` includes types from entity prototypes and classes with `[RegisterComponent]` in the fork and engine sources. The name comes from `[ComponentProtoName]` or the class name without the `Component` suffix. Include the engine sources for types registered there. |
 
 ### Building a pack in GitHub Actions
 
-`.github/workflows/build-pack.yml` builds the pack of one fork and uploads it to the API. It is started by the
-API with `workflow_dispatch` after a fork is approved, with the inputs `build_id`, `repo`
-(`https://github.com/owner/name`), `branch`, `commit` (40 hex digits) and `fork_id`; all of them are validated
-before use. The job runs `tools/ci/build-fork.sh`, which does a shallow sparse checkout of the fork
-(and of its pinned RobustToolbox) and runs `build-pack`, with limits of 2 GB for the checkout, 200 MB for the
-pack and 30 minutes for the job. The same script works locally:
+After you approve a fork, the API dispatches the [pack workflow](.github/workflows/build-pack.yml) with `build_id`, `repo`, `branch`, `commit` and `fork_id`. The workflow validates the inputs, including the GitHub repository URL and 40-character commit SHA. The [build script](tools/ci/build-fork.sh) fetches a sparse checkout of that revision and its pinned RobustToolbox. The limits are 2 GB for the checkout, 200 MB for the pack and 30 minutes for the job.
 
-```bash
-tools/ci/build-fork.sh https://github.com/space-wizards/space-station-14 master <commit sha> upstream /tmp/build
+To run the same script on your machine, set `COMMIT_SHA` to the fork revision and choose a work directory for the build:
+
+```sh
+tools/ci/build-fork.sh https://github.com/space-wizards/space-station-14 master "$COMMIT_SHA" upstream /tmp/build
 ```
 
-The result is `/tmp/build/pack.tar.gz`. On success the job posts it to `POST {MAPPER_API_URL}/runner/builds/{build_id}/pack`,
-on failure or cancellation it posts the reason to `.../failed`.
+Find the archive at `/tmp/build/pack.tar.gz`. In Actions, the runner posts it to `{MAPPER_API_URL}/runner/builds/{build_id}/pack`. On failure or cancellation, it posts the reason to `/runner/builds/{build_id}/failed` on the same API.
 
-The repository needs:
+Set the repository variable `MAPPER_API_URL` to the API origin and the secret `MAPPER_RUNNER_TOKEN` to the runner's bearer token. For the API to dispatch builds, give it a fine-grained personal access token scoped to this repository with **Actions: read and write**.
 
-- the secret `MAPPER_RUNNER_TOKEN`, sent as `Authorization: Bearer ...` to the API;
-- the variable `MAPPER_API_URL`, the API's base URL (no trailing path).
+## AI in development
 
-The API starts the workflow with a fine-grained personal access token limited to this repository with the
-repository permission `Actions: read and write`.
+The project maintainer uses AI tools for some code and tests and decides which changes to merge and release.
 
 ## License
 
-Code: MIT. Game assets shown by the editor keep their own licenses (mostly CC-BY-SA 3.0); the editor
-lists the license of every sprite it draws.
+The code uses the [MIT license](LICENSE). Game assets retain their own licenses, most often CC-BY-SA 3.0. You can check a sprite's license in the editor.

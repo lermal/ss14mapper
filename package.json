@@ -12,6 +12,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node tools/check-public-build.mjs",
     "check-site": "node tools/check-public-site.mjs",
+    "check-redirects": "node tools/check-domain-redirects.mjs",
+    "test:redirects": "node --test tools/check-domain-redirects.test.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "corpus": "node tools/corpus.mjs",

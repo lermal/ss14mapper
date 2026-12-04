@@ -4,3 +4,7 @@ dist/
 *.log
 *.local
 output/playwright/
+
+# Generated deployment metadata
+/public/robots.txt
+/public/sitemap.xml
