@@ -32,7 +32,7 @@ for (const route of routes) {
     og("title");
     og("description");
     og("image:alt");
-    assert.equal(og("image"), `${origin}/social-card.png`);
+    assert.equal(og("image"), `${origin}/social-card.png?v=shuttle-2`);
     assert.equal(og("image:width"), "1200");
     assert.equal(og("image:height"), "630");
     assert.match(html, /<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml"/);

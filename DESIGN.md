@@ -20,6 +20,8 @@ Build / file actions | Recent    Tools | Palette | Map | Properties
 Guide / shortcuts    | Maps       Coordinates / status
 ```
 
+Link previews use a full-width crop of the pirate.yml map as seen in the editor. A graphite strip underneath shows the editor name.
+
 ## Palette
 
 - Graphite `#191c20`: page and workbench background.

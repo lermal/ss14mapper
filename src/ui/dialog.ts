@@ -81,7 +81,7 @@ export function dialog<T>(title: string, body: Array<string | Node>, buttons: Di
         };
         let checking = false;
         const press = async (v: T) => {
-            if (checking) return;
+            if (checking && v !== cancel) return;
             if (v !== cancel && options.check) {
                 checking = true;
                 const ok = await options.check(v);

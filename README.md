@@ -26,6 +26,19 @@ MAPPER_SITE_URL=http://127.0.0.1:8767 npm run build
 
 For tests that use real maps, see [the corpus tool](tools/corpus.mjs). Set `SS14MAPPER_ENGINE` to a RobustToolbox checkout to compare the noise implementation with the engine source.
 
+## Generate a shuttle with Groq
+
+Sign in, open **New map**, select **Shuttle**, then **Generate a shuttle from a description**.
+Choose a build, describe the compartments from bow to stern and press **Create**.
+The editor assembles an editable hull with doors and basic room equipment. Save or download it
+like any other shuttle. Add power, propulsion and atmosphere for a playable ship.
+
+The Laravel API handles `POST /shuttles/plan` using `openai/gpt-oss-20b`. Create a project key
+in the [Groq API keys console](https://console.groq.com/keys) and supply it as `GROQ_API_KEY` in
+the API process environment. Keep the key outside Git and the frontend build. Refresh Laravel's
+configuration cache if enabled. Local development uses the same API connection described below.
+Groq receives the description. The editor keeps the YAML and build assets local during generation.
+
 ## Shared map editing
 
 Sign in, open a map and choose **Share map → Start session → Copy link**.
