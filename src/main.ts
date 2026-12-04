@@ -737,7 +737,7 @@ async function openShuttle(): Promise<void> {
     const copy = await chooseShuttle(build);
     if (!copy) return;
     if (!forks.some(f => f.id === build.id && f.pack === build.pack && f.commit === build.commit)) {
-        return fail(translate("The build changed. Choose the shuttle again."));
+        return fail(translate("The build changed. Choose the map again."));
     }
     await openText({ ...copy, build: build.id, fresh: true });
 }

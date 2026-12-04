@@ -6,13 +6,15 @@ const maps = [{ name: "Maps", type: "dir", sha: "a".repeat(40) }];
 const signal = new AbortController().signal;
 afterEach(() => vi.unstubAllGlobals());
 
-it("lists nested shuttle YAMLs from the pack revision and preserves distinct paths", async () => {
+it("lists root and nested map YAMLs from the pack revision and preserves distinct paths", async () => {
     const commit = "b".repeat(40);
     const tree = [
         { mode: "100644", path: "Shuttles/pod.yml" },
         { mode: "100644", path: "_NF/Shuttles/Test #1/pod.yml" },
         { mode: "100755", path: "_Goob/Shuttle/Pod.YAML" },
         { mode: "100644", path: "Stations/pod.yml" },
+        { mode: "100644", path: "_Reserve/atlas.yml" },
+        { mode: "100644", path: "root.yaml" },
         { mode: "100644", path: "Shuttles/pod.png" },
         { mode: "120000", path: "Shuttles/link.yml" },
     ];
@@ -27,7 +29,8 @@ it("lists nested shuttle YAMLs from the pack revision and preserves distinct pat
         `https://api.github.com/repos/example/sample/contents/Resources?ref=${commit}`,
         `https://api.github.com/repos/example/sample/git/trees/${maps[0]!.sha}?recursive=1`,
     ]);
-    expect(files.map(f => f.path).sort()).toEqual(tree.slice(0, 3).map(entry => entry.path).sort());
+    expect(files.map(f => f.path).sort()).toEqual(["Shuttles/pod.yml", "_NF/Shuttles/Test #1/pod.yml", "_Goob/Shuttle/Pod.YAML",
+        "Stations/pod.yml", "_Reserve/atlas.yml", "root.yaml"].sort());
     expect(files.find(f => f.path.startsWith("_NF"))?.url).toBe(
         `https://raw.githubusercontent.com/example/sample/${commit}/Resources/Maps/_NF/Shuttles/Test%20%231/pod.yml`);
     expect(await listShuttles({ ...fork, commit }, signal)).toEqual(files);

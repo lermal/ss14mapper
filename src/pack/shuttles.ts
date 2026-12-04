@@ -45,7 +45,7 @@ export async function listShuttles(build: Fork, signal: AbortSignal): Promise<Sh
         const tree = await json<{ truncated: boolean; tree: Array<{ mode: string; path: string }> }>(`${api}/git/trees/${maps.sha}?recursive=1`, signal);
         if (tree.truncated) throw new Error(t("GitHub returned an incomplete map list."));
         for (const { mode, path } of tree.tree) {
-            if (!/^100(644|755)$/.test(mode) || !/(^|\/)shuttles?\/.*\.ya?ml$/i.test(path)) continue;
+            if (!/^100(644|755)$/.test(mode) || !/\.ya?ml$/i.test(path)) continue;
             const parts = path.split("/");
             if (parts.some(part => !part || part === "." || part === "..")) continue;
             files.push({ path, url: `https://raw.githubusercontent.com/${key}/Resources/Maps/${parts.map(encodeURIComponent).join("/")}` });

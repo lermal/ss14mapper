@@ -13,7 +13,7 @@ export async function chooseShuttle(build: Fork): Promise<{ name: string; text: 
     search.dataset.autofocus = "";
     const label = h("label", "dlg-field", t("Search by filename or folder"));
     label.append(search);
-    const status = h("p", "shuttle-status", t("Loading shuttles…"));
+    const status = h("p", "shuttle-status", t("Loading maps…"));
     status.setAttribute("role", "status");
     const list = h("div", "shuttle-list");
     let files: ShuttleFile[] = [];
@@ -46,17 +46,17 @@ export async function chooseShuttle(build: Fork): Promise<{ name: string; text: 
         if (!loaded) return;
         const query = search.value.trim().toLowerCase();
         const matches = files.filter(file => file.path.toLowerCase().includes(query));
-        status.textContent = matches.length ? "" : files.length ? t("No matching shuttles.") : t("This build has no shuttle files.");
+        status.textContent = matches.length ? "" : files.length ? t("No matching maps.") : t("This build has no maps.");
         list.replaceChildren(...matches.map(file => {
             const split = file.path.lastIndexOf("/");
             const row = button("shuttle-row", h("span", "", file.path.slice(split + 1)), file.path, () => void download(file));
-            row.append(h("small", "", file.path.slice(0, split)));
+            if (split >= 0) row.append(h("small", "", file.path.slice(0, split)));
             return row;
         }));
     };
     const load = async () => {
         list.replaceChildren();
-        status.textContent = t("Loading shuttles…");
+        status.textContent = t("Loading maps…");
         try {
             files = await listShuttles(build, request.signal);
             loaded = true;
@@ -68,8 +68,8 @@ export async function chooseShuttle(build: Fork): Promise<{ name: string; text: 
         }
     };
     search.addEventListener("input", render);
-    const choice = dialog<Choice>(t("Shuttles in {{1}}", { 1: build.name }), [
-        t("Choose a shuttle to edit a copy in this browser."), label, status, list,
+    const choice = dialog<Choice>(t("Maps in {{1}}", { 1: build.name }), [
+        t("Choose a map to edit a copy in this browser."), label, status, list,
     ], [{ label: t("Cancel"), value: null }], null, { width: 540, bind: done => { close = done; } });
     void load();
     try {
