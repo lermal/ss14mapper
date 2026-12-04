@@ -46,6 +46,12 @@ describe("readCookie", () => {
 });
 
 describe("ApiClient", () => {
+    it("rechecks the settings owner before retrying a write after CSRF refresh", async () => {
+        let current = true;
+        const s = server([() => { current = false; return new Response(null, { status: 419 }); }]);
+        await expect(s.api.putSettings("keys", 1, {}, false, () => current)).rejects.toThrow("account changed");
+        expect(s.calls.filter(call => call.method === "PUT")).toHaveLength(1);
+    });
     it("sends reads with the session cookie and JSON accept, without a CSRF round trip", async () => {
         const s = server([json(200, { id: 1, login: "a", avatar: null, maintainer: false })]);
         const me = await s.api.me();

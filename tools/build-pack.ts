@@ -15,7 +15,7 @@ import { Checkout, truthy, type Raw } from "./pack/game";
 import { ParallaxPacker } from "./pack/parallax";
 import { bodyMass, gridPhysics } from "./pack/physics";
 import { componentSchemas } from "./pack/schemas";
-import { hashName, packTextures } from "./pack/textures";
+import { hashName, packTextures, tileVariants } from "./pack/textures";
 
 /** Components whose data drawing and placing need; everything else stays out of the pack. */
 const KEPT_COMPONENTS: Record<string, ((c: Raw) => Raw) | true> = {
@@ -153,8 +153,8 @@ async function main(): Promise<void> {
     const tiles: Record<string, TileDefinition> = {};
     for (const [id, t] of [...game.all("tile")].sort(([a], [b]) => (a < b ? -1 : 1))) {
         const sprite = typeof t.sprite === "string" ? game.texturePath(t.sprite) : null;
-        const variants = Math.max(1, Number(t.variants ?? 1) || 1);
-        if (sprite) plain.set(sprite, variants);
+        const variants = tileVariants(t.variants ?? 1);
+        if (sprite) plain.set(sprite, Math.max(plain.get(sprite) ?? 1, variants));
         const name = t.name === undefined ? undefined : game.localize(String(t.name));
         tiles[id] = { name: name ?? id, sprite, variants, isSubfloor: truthy(t.isSubfloor ?? false) };
         // ContentTileDefinition.MapAtmosphere: the game treats such tiles (space, lattice) as open space
@@ -170,7 +170,7 @@ async function main(): Promise<void> {
         if (s && typeof s === "object" && s.sprite) sprite = { rsi: game.texturePath(String(s.sprite)), state: String(s.state ?? "") };
         else if (typeof s === "string") {
             sprite = { texture: game.texturePath(s) };
-            plain.set(sprite.texture, 1);
+            if (!plain.has(sprite.texture)) plain.set(sprite.texture, 1);
         }
         decals[id] = {
             sprite,

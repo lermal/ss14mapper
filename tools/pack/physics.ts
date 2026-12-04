@@ -4,6 +4,7 @@
 // SharedShuttleSystem.TileDensityMultiplier; an entity's body mass is the sum of its fixtures' area × density
 // (SharedPhysicsSystem.ResetMassData), 1 when that is 0.
 import fs from "node:fs";
+import { confinedFile } from "../confined-path";
 import path from "node:path";
 import type { Checkout, Raw } from "./game";
 import { TYPE_FIELD } from "./game";
@@ -140,8 +141,8 @@ export interface GridPhysics {
 export function gridPhysics(game: Checkout): GridPhysics {
     const sources = game.csharp();
     const find = (file: string) => {
-        const p = path.join(game.root, file);
-        return fs.existsSync(p) ? fs.readFileSync(p, "utf8") : (sources.find((s) => s.file.endsWith(path.basename(file)))?.text ?? null);
+        const p = confinedFile(game.root, file);
+        return p ? fs.readFileSync(p, "utf8") : (sources.find((s) => s.file.endsWith(path.basename(file)))?.text ?? null);
     };
     const shuttle = find("Content.Shared/Shuttles/Systems/SharedShuttleSystem.cs");
     const tile = find("Content.Shared/Maps/ContentTileDefinition.cs");

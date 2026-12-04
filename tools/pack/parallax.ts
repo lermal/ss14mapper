@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import yaml from "js-yaml";
+import { confinedFile } from "../confined-path";
 import type { ParallaxData, ParallaxLayer, ParallaxPrototype, ParallaxTexture } from "../../src/pack/format";
 import { layerOrigin, layerSize, PIXELS_PER_METER } from "../../src/render/parallax-math";
 import { TYPE_FIELD, truthy, type Checkout, type Raw } from "./game";
@@ -43,9 +44,10 @@ function fallbackId(game: Checkout): string {
 }
 
 /** Whether a texture is sampled with filtering (`sample: { filter: true }` in `<texture>.yml`). */
-function filtered(file: string): boolean {
+function filtered(file: string | null): boolean {
+    if (!file) return false;
     try {
-        const meta = yaml.load(fs.readFileSync(`${file}.yml`, "utf8")) as Raw | null;
+        const meta = yaml.load(fs.readFileSync(file, "utf8")) as Raw | null;
         return truthy((meta?.sample as Raw | undefined)?.filter ?? false);
     } catch {
         return false;
@@ -80,12 +82,13 @@ export class ParallaxPacker {
     private image(texture: ParallaxTexture): Promise<Image | null> {
         const res = this.game.resources;
         if (texture.kind === "image") {
-            const file = path.join(res, texture.path.replace(/^\/+/, ""));
-            const key = `image:${file}`;
+            const file = confinedFile(res, texture.path.replace(/^\/+/, ""));
+            const key = `image:${texture.path}`;
             let p = this.images.get(key);
             if (!p) {
                 p = (async () => {
                     try {
+                        if (!file) throw new Error("Missing texture");
                         const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
                         return { width: info.width, height: info.height, data, file: await this.write(data, info.width, info.height) };
                     } catch {
@@ -97,9 +100,10 @@ export class ParallaxPacker {
             }
             return p;
         }
-        const configFile = path.join(res, texture.configPath.replace(/^\/+/, ""));
+        const configFile = confinedFile(res, texture.configPath.replace(/^\/+/, ""));
         let config: string;
         try {
+            if (!configFile) throw new Error("Missing parallax config");
             config = fs.readFileSync(configFile, "utf8").replace(/\r\n/g, "\n");
         } catch {
             this.problems.push(`parallax config ${texture.configPath}: missing`);
@@ -152,7 +156,7 @@ export class ParallaxPacker {
             controlHomePosition: vec(raw.controlHomePosition, [0, 0]),
             shader: shader === "" ? null : shader,
         };
-        if (texture.kind === "image" && filtered(path.join(this.game.resources, texture.path.replace(/^\/+/, "")))) layer.filter = true;
+        if (texture.kind === "image" && filtered(confinedFile(this.game.resources, texture.path.replace(/^\/+/, "") + ".yml"))) layer.filter = true;
         return { layer, image };
     }
 

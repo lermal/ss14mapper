@@ -3,7 +3,7 @@
 import { language, t as translate } from "../i18n";
 import { adminMeta, BUG_TABS, KIND_TABS, bugMeta, MANAGE_TABS, myBuildMeta, SLUG_PATTERN, stateLabel, type StateLabel } from "../api/builds";
 import { ApiError, type AdminFork, type Api, type BugImage, type BugReport, type BugKind, type BugReportInput, type BugStatus, type ForkStatus, type Me, type MyFork } from "../api/client";
-import { addImages, IMAGE_TYPES, MAX_IMAGES } from "../api/feedback-images";
+import { addImages, IMAGE_TYPES, MAX_IMAGES, reportContext } from "../api/feedback-images";
 import { dialog } from "./dialog";
 import { button, h, icon, ICON } from "./icons";
 import { popupMenu, type MenuItem } from "./menus";
@@ -102,6 +102,7 @@ export interface AccountHooks {
     beforeSignIn(): Promise<boolean>;
     signedIn(me: Me): void;
     signedOut(): void;
+    importGuest(): void;
     /** After Manage builds closes: the public build list may have changed. */
     buildsChanged(): void;
     /** What a bug report carries from the editor: the current build and the open map (null when none). */
@@ -189,9 +190,14 @@ export class Account {
 
     /** Asks the API who is signed in (in the background: nothing waits for it). */
     async load(): Promise<void> {
+        const request = ++this.accountRequest;
         try {
-            this.me = await this.api.me();
+            const me = await this.api.me();
+            if (request !== this.accountRequest) return;
+            this.me = me;
+            if (!me) this.hooks.signedOut();
         } catch (e) {
+            if (request !== this.accountRequest) return;
             // the API is down: offer to sign in, the sign-in page says the rest
             console.warn(`Could not read the account: ${messageOf(e)}`);
             this.me = null;
@@ -201,6 +207,8 @@ export class Account {
         this.resolveReady();
         if (this.me) this.hooks.signedIn(this.me);
     }
+
+    private accountRequest = 0;
 
     private render(): void {
         for (const box of this.boxes) {
@@ -279,6 +287,7 @@ export class Account {
             const bugs = me.bugs ?? 0;
             items.push({ label: translate("Feedback…"), ...(bugs > 0 ? { note: translate("{{1}} new", { 1: bugs }) } : {}), run: () => void this.bugReports() });
         }
+        items.push({ label: translate("Import guest shortcuts and categories"), run: () => this.hooks.importGuest() });
         items.push("-", { label: translate("Sign out"), run: () => void this.signOut() });
         return items;
     }
@@ -290,6 +299,7 @@ export class Account {
     }
 
     async signOut(): Promise<void> {
+        this.accountRequest++;
         try {
             await this.api.logout();
         } catch (e) {
@@ -504,15 +514,16 @@ export class Account {
             const description = text.value.trim();
             if (!subject) return fail(translate("Enter a title."));
             if (!description) return fail(kind === "bug" ? translate("Describe the problem.") : translate("Describe the suggestion."));
-            const report: BugReportInput = { kind, title: subject, description, page_url: location.href, build: ctx.build, user_agent: navigator.userAgent };
+            let attachment: { name: string; text: string } | undefined;
             if (ctx.mapName !== null && attach.checked) {
                 const map = ctx.mapText();
                 if (map !== null) {
                     if (map.length > MAX_MAP) return fail(translate("The map is larger than 20 MB. Send it without the map."));
-                    report.map_name = ctx.mapName;
-                    report.map = map;
+                    attachment = { name: ctx.mapName, text: map };
                 }
-            } else if (ctx.mapName !== null) report.map_name = ctx.mapName;
+            }
+            const report: BugReportInput = { kind, title: subject, description, build: ctx.build, user_agent: navigator.userAgent,
+                ...reportContext(new URL(location.href), attachment) };
             try {
                 await this.api.sendBugReport(report, files);
             } catch (e) {

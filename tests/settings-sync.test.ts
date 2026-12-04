@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SettingsDoc, SettingsKind } from "../src/api/client";
 import { mergeCategories, mergeKeys, readCategoriesDoc, type Bindings } from "../src/api/settings-merge";
-import { SettingsSync, type SyncStorage } from "../src/api/settings-sync";
+import { SettingsSync } from "../src/api/settings-sync";
+import { SettingsProfile, SYNC_STATE, type SyncStorage } from "../src/api/settings-profile";
 import { Keymap } from "../src/editor/keymap";
 import { Categories, FAVOURITES, type CategoriesFile } from "../src/ui/categories";
 
@@ -107,14 +108,15 @@ class FakeServer {
     }
 }
 
-function browser(server: FakeServer) {
-    const storage = new MemStorage();
+function browser(server: FakeServer, area = new MemStorage()) {
+    const storage = new SettingsProfile(area);
     const keymap = new Keymap(undefined, storage);
     const reloaded: string[][] = [];
     const warnings: string[] = [];
     const sync = new SettingsSync({
         api: server,
         storage,
+        profileChanged: () => keymap.reload(),
         keys: { known: (id) => !!keymap.action(id), get: () => keymap.overridesById(), set: (b) => keymap.replaceOverrides(b) },
         categoriesChanged: (forks) => reloaded.push(forks),
         delay: 1,
@@ -124,10 +126,45 @@ function browser(server: FakeServer) {
     return { storage, keymap, sync, reloaded, warnings };
 }
 
-const categoriesIn = (storage: MemStorage, fork: string) => names(Categories.fromJSON(storage.getItem(`ss14mapper.categories.${fork}`)).toFile());
+const categoriesIn = (storage: SettingsProfile, fork: string) => names(Categories.fromJSON(storage.getItem(`ss14mapper.categories.${fork}`)).toFile());
 
 describe("SettingsSync", () => {
-    it("first sign-in merges both ways and pushes the result", async () => {
+    it("keeps legacy settings with their owner across logout, reload and a different account", async () => {
+        const area = new MemStorage();
+        area.setItem(SYNC_STATE, JSON.stringify({ user: 7 }));
+        area.setItem("ss14mapper.keys", JSON.stringify({ "tool.brush": ["KeyY"] }));
+        area.setItem("ss14mapper.categories.a", JSON.stringify(file({ Walls: ["W"] })));
+        const a = browser(new FakeServer(), area);
+        await a.sync.start(7);
+        expect(a.keymap.bindings("tool.brush")).toEqual(["KeyY"]);
+        a.sync.stop();
+        expect(a.keymap.overridesById()).toEqual({});
+        const serverB = new FakeServer();
+        const b = browser(serverB, area);
+        await b.sync.start(8);
+        await b.sync.importGuest();
+        expect(serverB.puts).toEqual([]);
+        expect(b.storage.getItem("ss14mapper.categories.a")).toBeNull();
+        expect(b.keymap.overridesById()).toEqual({});
+        await a.sync.start(7);
+        expect(categoriesIn(a.storage, "a")).toEqual({ [FAVOURITES]: [], Walls: ["W"] });
+    });
+
+    it("drops delayed writes from another tab after the active account changes", async () => {
+        const area = new MemStorage();
+        const oldServer = new FakeServer();
+        const first = browser(oldServer, area);
+        await first.sync.start(7);
+        first.keymap.set("tool.brush", ["KeyT"]);
+        const second = browser(new FakeServer(), area);
+        await second.sync.start(8);
+        await first.sync.pushNow("keys");
+        expect(oldServer.puts).toEqual([]);
+        first.sync.stop(false);
+        expect(first.keymap.overridesById()).toEqual({});
+        expect(second.storage.current(8)).toBe(true);
+    });
+    it("only imports guest bindings and categories on request", async () => {
         const server = new FakeServer();
         server.docs.keys = { revision: 3, data: { version: 1, bindings: { "tool.erase": ["KeyJ"], "tool.brush": ["KeyN"] } } };
         server.docs.categories = { revision: 1, data: { version: 1, forks: { frontier: file({ Walls: ["W1"] }) } } };
@@ -135,10 +172,13 @@ describe("SettingsSync", () => {
         b.keymap.set("tool.brush", ["KeyT"]);
         b.storage.setItem("ss14mapper.categories.frontier", JSON.stringify(file({ Pipes: ["P"] })));
         await b.sync.start(7);
+        expect(server.puts).toEqual([]);
+        expect(b.keymap.bindings("tool.brush")).toEqual(["KeyN"]);
+        await b.sync.importGuest();
         expect(b.keymap.bindings("tool.brush")).toEqual(["KeyT"]);
         expect(b.keymap.bindings("tool.erase")).toEqual(["KeyJ"]);
         expect(categoriesIn(b.storage, "frontier")).toEqual({ [FAVOURITES]: [], Pipes: ["P"], Walls: ["W1"] });
-        expect(b.reloaded).toEqual([["frontier"]]);
+        expect(b.reloaded).toEqual([["frontier"], ["frontier"]]);
         expect(server.docs.keys).toEqual({ revision: 4, data: { version: 1, bindings: { "tool.brush": ["KeyT"], "tool.erase": ["KeyJ"] } } });
         expect(server.docs.categories.revision).toBe(2);
         expect(b.warnings).toEqual([]);
@@ -233,7 +273,7 @@ describe("SettingsSync", () => {
     it("never rejects when the server is down", async () => {
         const b = browser(new FakeServer());
         const down = { getSettings: () => Promise.reject(new Error("offline")), putSettings: () => Promise.reject(new Error("offline")) };
-        const sync = new SettingsSync({ api: down, storage: b.storage, keys: { known: all, get: () => ({}), set: () => {} }, categoriesChanged: () => {}, warn: (m) => b.warnings.push(m) });
+        const sync = new SettingsSync({ api: down, storage: b.storage, profileChanged: () => {}, keys: { known: all, get: () => ({}), set: () => {} }, categoriesChanged: () => {}, warn: (m) => b.warnings.push(m) });
         await expect(sync.start(1)).resolves.toBeUndefined();
         expect(b.warnings).toEqual(["Settings sync failed: offline"]);
     });

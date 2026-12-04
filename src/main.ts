@@ -31,7 +31,9 @@ import { Shell, type Fork } from "./ui/shell";
 import { ShortcutsOverlay } from "./ui/shortcuts";
 import { StartScreen } from "./ui/start-screen";
 import { Account } from "./ui/account";
-import { showToast } from "./ui/toast";
+import { ACTIVE_PROFILE, SettingsProfile } from "./api/settings-profile";
+import { readMapFile, readMapResponse, remoteMapName } from "./map/import";
+import { dismissToast, showToast } from "./ui/toast";
 import { bindFormLinks } from "./ui/form-links";
 
 
@@ -46,12 +48,13 @@ for (const [id, label] of [["rail", "Tools"], ["palette", "Palette"], ["view", "
     $(id).setAttribute("aria-label", translate(label));
 }
 const map = new MapCanvas(canvasEl, $<HTMLCanvasElement>("overlay"));
-const palette = new Palette($("palette"));
+const storage = browserStorage();
+const profile = new SettingsProfile(storage);
+const palette = new Palette($("palette"), profile);
 const panels = new Panels({ palette: $("palette"), properties: propertiesEl, rail: $("rail"), optionsbar: $("optionsbar") });
 const inspector = new Inspector($("inspector"));
 const linkPanel = new LinkPanel($("link-panel"));
-const storage = browserStorage();
-const keymap = new Keymap(undefined, storage);
+const keymap = new Keymap(undefined, profile);
 const parallax = new ParallaxBackground($<HTMLCanvasElement>("parallax"), storage);
 map.background = parallax;
 const picker = new ParallaxPicker();
@@ -224,8 +227,13 @@ const start = new StartScreen($("start"), {
 const sync = api
     ? new SettingsSync({
           api,
-          // the same localStorage, with its listing of keys (categories are stored per build)
-          storage: storage as Storage | null,
+          storage: profile,
+          profileChanged: () => {
+              dismissToast();
+              if (settings.isOpen) settings.close();
+              keymap.reload();
+              palette.reloadCategories();
+          },
           keys: {
               known: (id) => !!keymap.action(id),
               get: () => keymap.overridesById(),
@@ -247,6 +255,7 @@ watchOtherTabs({
         }
     },
     categoriesChanged: (forks) => palette.reloadCategories(forks),
+    localKey: key => profile.localKey(key),
 });
 if (sync) {
     keymap.onChange(() => {
@@ -264,6 +273,7 @@ const account = api
           beforeSignIn: async () => (controller.leaving = await leaveCurrent()),
           signedIn: (me) => void sync?.start(me.id),
           signedOut: () => sync?.stop(),
+          importGuest: () => void sync?.importGuest(),
           buildsChanged: () => void refreshForks(),
           bugContext: () => ({
               build: controller.current?.pack.manifest.fork?.id ?? fork(),
@@ -274,6 +284,12 @@ const account = api
       })
     : null;
 if (account) {
+    window.addEventListener("storage", event => {
+        if (event.storageArea === storage && (event.key === ACTIVE_PROFILE || event.key === null)) {
+            sync?.stop(false);
+            void account.load();
+        }
+    });
     account.mount(start.header);
     account.mount($("topbar"));
     // read in the background: opening maps does not wait for it
@@ -604,7 +620,7 @@ async function openFile(f: File | undefined): Promise<void> {
     let text: string;
     try {
         await loadingScreen.show(f.name, translate("Reading file"));
-        text = await f.text();
+        text = await readMapFile(f);
     } catch (e) {
         return fail(`${f.name}: ${(e as Error).message}`);
     }
@@ -612,12 +628,14 @@ async function openFile(f: File | undefined): Promise<void> {
 }
 
 async function openUrl(url: string): Promise<void> {
-    const name = url.split("/").pop() ?? url;
+    let name = "map.yml";
     try {
+        const source = new URL(url, location.href);
+        name = remoteMapName(source);
         await loadingScreen.show(name, translate("Downloading"));
-        const r = await fetch(url);
+        const r = await fetch(source);
         if (!r.ok) return fail(`${name}: ${r.status} ${r.statusText}`);
-        await openText({ name, text: await r.text() });
+        await openText({ name, text: await readMapResponse(r) });
     } catch (e) {
         fail(`${name}: ${(e as Error).message}`);
     }

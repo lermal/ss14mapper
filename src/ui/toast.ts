@@ -23,6 +23,8 @@ const dismiss = () => {
     if (box) box.hidden = true;
 };
 
+export { dismiss as dismissToast };
+
 function ensure(): HTMLElement {
     if (box && box.isConnected) return box;
     const style = document.createElement("style");

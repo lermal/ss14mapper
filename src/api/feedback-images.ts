@@ -1,5 +1,13 @@
 // Image attachments of a feedback report: the limits (the API's) and the checks made before sending.
 import type { BugReportInput } from "./client";
+import { cleanMapName } from "../map/import";
+
+/** Build the same privacy-filtered context for JSON and multipart reports. */
+export function reportContext(page: URL, attachment?: { name: string; text: string }): Pick<BugReportInput, "page_url" | "map_name" | "map"> {
+    const page_url = page.origin + page.pathname;
+    if (!attachment) return { page_url };
+    return { page_url, map_name: cleanMapName(attachment.name), map: attachment.text };
+}
 
 export const MAX_IMAGES = 10;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;

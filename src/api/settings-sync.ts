@@ -1,8 +1,10 @@
 // Keeps key bindings and palette categories in the signed-in user's account. On sign-in each kind is pulled,
-// merged with this browser's (see settings-merge) and pushed back when that changed it; later edits here are pushed
+// merged with this user's local settings and pushed back when that changed it; later edits here are pushed
 // a moment after they are made. A push over a stale revision merges with the server's document and tries once more.
 // The editor never waits for any of this: settings stay in localStorage as before, and failures only log once.
 import { storageKey as categoriesKey } from "../ui/categories";
+import { STORAGE_KEY } from "../editor/keymap";
+import { SettingsProfile, SYNC_STATE } from "./settings-profile";
 import type { Api, SettingsKind } from "./client";
 import {
     canonical,
@@ -17,8 +19,6 @@ import {
     type ForkCategories,
 } from "./settings-merge";
 
-export type SyncStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
-
 /** The key bindings as the sync sees them. */
 export interface SyncedKeys {
     /** The action exists in this version of the editor. */
@@ -31,7 +31,8 @@ export interface SyncedKeys {
 
 export interface SyncOptions {
     api: Pick<Api, "getSettings" | "putSettings">;
-    storage: SyncStorage | null;
+    storage: SettingsProfile;
+    profileChanged(): void;
     keys: SyncedKeys;
     /** Categories of these builds were replaced in storage by synced ones. */
     categoriesChanged(forks: string[]): void;
@@ -40,7 +41,6 @@ export interface SyncOptions {
     warn?: (message: string) => void;
 }
 
-const STATE_KEY = "ss14mapper.sync";
 const CATEGORIES_PREFIX = categoriesKey("");
 const KINDS: readonly SettingsKind[] = ["keys", "categories"];
 
@@ -80,18 +80,55 @@ export class SettingsSync {
 
     /** Starts syncing for a signed-in user: pulls and merges both kinds; resolves when done (never rejects). */
     start(user: number): Promise<void> {
-        this.stop();
+        if (!this.switchProfile(user, true)) return Promise.resolve();
         this.user = user;
-        const session = ++this.session;
+        const session = this.session;
         return Promise.all(KINDS.map((k) => this.queue(k, () => this.pull(k, session)))).then(() => undefined);
     }
 
-    /** Signed out: local settings stay as they are and are no longer pushed. */
-    stop(): void {
+    /** Return the editor to the guest's settings. */
+    stop(announce = true): void {
+        this.switchProfile(null, announce);
+    }
+
+    private switchProfile(user: number | null, announce: boolean): boolean {
+        const changed = this.o.storage.user !== user;
         this.session++;
         this.user = null;
         for (const t of this.timers.values()) clearTimeout(t);
         this.timers.clear();
+        try {
+            this.o.storage.select(user, announce);
+            return true;
+        } catch (error) {
+            this.fail(error);
+            return false;
+        } finally {
+            if (changed) this.o.profileChanged();
+        }
+    }
+
+    private active(session: number): boolean {
+        return session === this.session && this.user !== null && this.o.storage.current(this.user);
+    }
+
+    /** Explicit account-menu action. Guest preferences are kept for future signed-out use. */
+    async importGuest(): Promise<void> {
+        const session = this.session;
+        const guest = this.o.storage.guest();
+        await Promise.all(KINDS.map(kind => this.queue(kind, async () => {
+            if (!this.active(session)) return;
+            const doc = await this.o.api.getSettings(kind);
+            if (!this.active(session)) return;
+            const incoming = kind === "keys"
+                ? readKeysDoc({ version: 1, bindings: JSON.parse(guest.getItem(STORAGE_KEY) ?? "{}") }) ?? {}
+                : this.readCategories(guest);
+            const theirs = this.read(kind, doc.data);
+            const local = this.merge(kind, theirs, this.readLocal(kind), this.loadBase(kind)?.data ?? null);
+            const merged = this.merge(kind, local, incoming, null);
+            this.applyLocal(kind, merged);
+            if (!same(merged, theirs ?? EMPTY)) await this.push(kind, { revision: doc.revision, data: theirs }, merged, session);
+        })));
     }
 
     /** Settings of a kind were edited here: pushes them after a short wait. */
@@ -122,7 +159,7 @@ export class SettingsSync {
         return this.queue(kind, async () => {
             const base = this.loadBase(kind);
             // not pulled yet: the pull merges these edits
-            if (session !== this.session || !base) return;
+            if (!this.active(session) || !base) return;
             const next = this.merge(kind, base.data, this.readLocal(kind), base.data);
             if (same(next, base.data ?? EMPTY)) return;
             await this.push(kind, base, next, session, keepalive);
@@ -136,8 +173,9 @@ export class SettingsSync {
     }
 
     private async pull(kind: SettingsKind, session: number): Promise<void> {
+        if (!this.active(session)) return;
         const doc = await this.o.api.getSettings(kind);
-        if (session !== this.session) return;
+        if (!this.active(session)) return;
         const theirs = this.read(kind, doc.data);
         const merged = this.merge(kind, theirs, this.readLocal(kind), this.loadBase(kind)?.data ?? null);
         this.applyLocal(kind, merged);
@@ -147,15 +185,16 @@ export class SettingsSync {
 
     /** Stores `next` over `base`; on a stale revision merges with the server's document and tries once more. */
     private async push(kind: SettingsKind, base: Base, next: Data, session: number, keepalive = false): Promise<void> {
-        let r = await this.o.api.putSettings(kind, base.revision, this.doc(kind, next), keepalive);
-        if (session !== this.session) return;
+        const canSend = () => this.active(session);
+        let r = await this.o.api.putSettings(kind, base.revision, this.doc(kind, next), keepalive, canSend);
+        if (!this.active(session)) return;
         if (!r.ok) {
             const theirs = this.read(kind, r.doc.data);
             next = this.merge(kind, theirs, this.readLocal(kind), base.data);
             this.applyLocal(kind, next);
             if (same(next, theirs ?? EMPTY)) return this.saveBase(kind, { revision: r.doc.revision, data: theirs ?? next });
-            r = await this.o.api.putSettings(kind, r.doc.revision, this.doc(kind, next), keepalive);
-            if (session !== this.session) return;
+            r = await this.o.api.putSettings(kind, r.doc.revision, this.doc(kind, next), keepalive, canSend);
+            if (!this.active(session)) return;
             if (!r.ok) throw new Error(`${kind} changed on the server again`);
         }
         this.saveBase(kind, { revision: r.doc.revision, data: this.read(kind, r.doc.data) ?? next });
@@ -184,9 +223,11 @@ export class SettingsSync {
 
     private readLocal(kind: SettingsKind): Data {
         if (kind === "keys") return this.o.keys.get();
+        return this.readCategories(this.o.storage);
+    }
+
+    private readCategories(s: SettingsProfile): ForkCategories {
         const out: ForkCategories = {};
-        const s = this.o.storage;
-        if (!s) return out;
         try {
             for (let i = 0; i < s.length; i++) {
                 const key = s.key(i);
@@ -230,7 +271,7 @@ export class SettingsSync {
 
     private loadState(): State | null {
         try {
-            const v = JSON.parse(this.o.storage?.getItem(STATE_KEY) ?? "null") as State | null;
+            const v = JSON.parse(this.o.storage.getItem(SYNC_STATE) ?? "null") as State | null;
             return v && typeof v === "object" && typeof v.user === "number" ? v : null;
         } catch {
             return null;
@@ -250,7 +291,7 @@ export class SettingsSync {
         const st: State = prev && prev.user === this.user ? prev : { user: this.user };
         st[kind] = base;
         try {
-            this.o.storage?.setItem(STATE_KEY, JSON.stringify(st));
+            this.o.storage.setItem(SYNC_STATE, JSON.stringify(st));
         } catch {
             // storage full: the next sign-in merges as a first sync
         }

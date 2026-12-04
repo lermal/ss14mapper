@@ -1,4 +1,6 @@
 {
+  "Import guest shortcuts and categories": "Импортировать сочетания клавиш и категории гостя",
+  "Maps must be 20 MiB or smaller.": "Размер карты не должен превышать 20 МиБ.",
   "Loading saved maps…": "Загрузка сохранённых карт…",
   "Saved in this browser": "Сохранено в этом браузере",
   "Open or create a map, then save it to keep it here.": "Откройте или создайте карту, затем сохраните её. Она появится здесь.",

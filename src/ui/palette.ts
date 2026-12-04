@@ -186,7 +186,7 @@ export class Palette {
     private frame = 0;
 
     /** Builds the palette inside `container` (it owns the container's contents and its own styles). */
-    constructor(readonly container: HTMLElement) {
+    constructor(readonly container: HTMLElement, private readonly categoryStorage?: Pick<Storage, "getItem" | "setItem">) {
         addStyle();
         container.replaceChildren();
         container.classList.add("palette");
@@ -280,8 +280,8 @@ export class Palette {
     setPack(pack: Pack): void {
         this.pack = pack;
         this.fork = pack.manifest.fork.id;
-        this.cats = loadCategories(this.fork);
-        this.open = loadOpen(this.fork);
+        this.cats = loadCategories(this.fork, this.categoryStorage);
+        this.open = loadOpen(this.fork, this.categoryStorage);
         this.editing = null;
         this.all = { entity: entityEntries(pack), tile: tileEntries(pack), decal: decalEntries(pack) };
         this.input.value = "";
@@ -569,16 +569,18 @@ export class Palette {
     }
 
     private changed(): void {
-        saveCategories(this.fork, this.cats);
+        saveCategories(this.fork, this.cats, this.categoryStorage);
         this.drawCats();
         this.reload();
         this.onCategoriesSaved?.();
     }
 
     /** Categories of these builds were replaced in storage (synced from the account): shows the new ones. */
-    reloadCategories(forks: readonly string[]): void {
-        if (!this.fork || !forks.includes(this.fork)) return;
-        this.cats = loadCategories(this.fork);
+    reloadCategories(forks?: readonly string[]): void {
+        if (!this.fork || (forks && !forks.includes(this.fork))) return;
+        this.closeMenu();
+        this.cats = loadCategories(this.fork, this.categoryStorage);
+        this.open = loadOpen(this.fork, this.categoryStorage);
         this.editing = null;
         this.drawCats();
         this.reload();
@@ -594,7 +596,7 @@ export class Palette {
 
     private toggleOpen(name: string): void {
         if (!this.open.delete(name)) this.open.add(name);
-        saveOpen(this.fork, this.open);
+        saveOpen(this.fork, this.open, this.categoryStorage);
         this.drawCats();
     }
 
@@ -707,11 +709,11 @@ export class Palette {
                 if (state.rename !== null) {
                     if (name !== state.rename) this.cats.rename(state.rename, name);
                     if (this.open.delete(state.rename)) this.open.add(name);
-                    saveOpen(this.fork, this.open);
+                    saveOpen(this.fork, this.open, this.categoryStorage);
                 } else {
                     this.cats.create(name);
                     this.open.add(name);
-                    saveOpen(this.fork, this.open);
+                    saveOpen(this.fork, this.open, this.categoryStorage);
                     state.then?.(name);
                 }
                 this.changed();
@@ -798,12 +800,14 @@ export class Palette {
     }
 
     private deleteCategory(name: string): void {
-        const snap = this.cats.snapshot(name);
+        const categories = this.cats;
+        const snap = categories.snapshot(name);
         if (!snap || !this.cats.delete(name)) return;
         this.changed();
         showToast(translate("Deleted category \"{{1}}\"", { 1: name }), {
             label: translate("Undo"),
             run: () => {
+                if (categories !== this.cats) return;
                 if (this.cats.restore(snap)) this.changed();
                 else showToast(translate("Could not restore \"{{1}}\"", { 1: name }));
             },
@@ -865,6 +869,7 @@ export class Palette {
     }
 
     private importFile(): void {
+        const categories = this.cats;
         const input = document.createElement("input");
         input.type = "file";
         input.accept = "application/json,.json";
@@ -872,6 +877,7 @@ export class Palette {
             const file = input.files?.[0];
             if (!file) return;
             const parsed = parseCategories(await file.text());
+            if (categories !== this.cats) return;
             if (!parsed) return void showToast(translate("Could not import categories"));
             this.cats.merge(parsed);
             this.changed();

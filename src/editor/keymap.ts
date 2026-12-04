@@ -156,7 +156,7 @@ export interface KeyStorage {
 }
 
 /** localStorage, or null when the browser denies it. */
-export function browserStorage(): KeyStorage | null {
+export function browserStorage(): Storage | null {
     try {
         return window.localStorage;
     } catch {

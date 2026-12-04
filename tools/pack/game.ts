@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { FluentBundle, FluentResource } from "@fluent/bundle";
 import yaml from "js-yaml";
+import { confinedFile, confinedPath } from "../confined-path";
 
 // Polymorphic data is tagged `!type:Name`; a tagged mapping keeps its type in `!type` (so do the container kinds
 // written without fields), any other `!type:*` node is read as plain data. The default schema is YAML 1.2 like
@@ -69,12 +70,13 @@ export function readYaml(file: string): unknown {
     return yaml.load(fs.readFileSync(file, "utf8"), { schema: SCHEMA, json: true });
 }
 
-export function walk(dir: string, ext: string, out: string[] = []): string[] {
+export function walk(dir: string, ext: string, out: string[] = [], root = dir): string[] {
     if (!fs.existsSync(dir)) return out;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
         const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) walk(full, ext, out);
-        else if (entry.name.endsWith(ext)) out.push(full);
+        if (entry.isDirectory()) walk(full, ext, out, root);
+        else if (entry.name.endsWith(ext) &&
+            (entry.isFile() || (entry.isSymbolicLink() && confinedFile(root, path.relative(root, full))))) out.push(full);
     }
     return out;
 }
@@ -115,15 +117,16 @@ export class Checkout {
         readonly root: string,
         options: { engine?: string } = {},
     ) {
-        this.engine = options.engine ?? path.join(root, "RobustToolbox");
-        this.resources = path.join(root, "Resources");
-        this.textures = path.join(this.resources, "Textures");
-        if (!fs.existsSync(path.join(this.resources, "Prototypes"))) throw new Error(`${root} is not an SS14 checkout (no Resources/Prototypes)`);
-        for (const dir of [path.join(root, "RobustToolbox", "Resources", "EnginePrototypes"), path.join(this.resources, "Prototypes")]) {
-            this.loadPrototypes(dir);
-        }
-        const locale = path.join(this.resources, "Locale");
-        if (fs.existsSync(locale)) {
+        this.engine = options.engine ?? confinedPath(root, "RobustToolbox") ?? path.join(root, "RobustToolbox");
+        this.resources = confinedPath(root, "Resources") ?? path.join(root, "Resources");
+        this.textures = confinedPath(this.resources, "Textures") ?? path.join(this.resources, "Textures");
+        const prototypes = confinedPath(this.resources, "Prototypes");
+        if (!prototypes) throw new Error(`${root} is not an SS14 checkout (no Resources/Prototypes)`);
+        const enginePrototypes = confinedPath(root, "RobustToolbox/Resources/EnginePrototypes");
+        if (enginePrototypes) this.loadPrototypes(enginePrototypes);
+        this.loadPrototypes(prototypes);
+        const locale = confinedPath(this.resources, "Locale");
+        if (locale) {
             for (const entry of fs.readdirSync(locale, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, "en"))) {
                 if (!entry.isDirectory()) continue;
                 try {
@@ -195,7 +198,7 @@ export class Checkout {
         if (!this.engineSources) {
             const dir = this.engine;
             const projects = fs.existsSync(dir)
-                ? fs.readdirSync(dir).filter((d) => d.startsWith("Robust.") && !/Test|Benchmark|Analyzer|Generator|Docfx|Packaging|Injectors|Roslyn/.test(d) && fs.statSync(path.join(dir, d)).isDirectory()).sort()
+                ? fs.readdirSync(dir).filter((d) => d.startsWith("Robust.") && !/Test|Benchmark|Analyzer|Generator|Docfx|Packaging|Injectors|Roslyn/.test(d) && fs.lstatSync(path.join(dir, d)).isDirectory()).sort()
                 : [];
             this.engineSources = projects.flatMap((p) => walk(path.join(dir, p), ".cs").map((file) => ({ file, text: fs.readFileSync(file, "utf8") })));
         }
@@ -210,7 +213,7 @@ export class Checkout {
     /** Text of every C# file of the content projects (`Content.*`, forks' own included), read once. */
     csharp(): Array<{ file: string; text: string }> {
         if (!this.sources) {
-            const dirs = fs.readdirSync(this.root).filter((d) => d.startsWith("Content.") && fs.statSync(path.join(this.root, d)).isDirectory()).sort();
+            const dirs = fs.readdirSync(this.root).filter((d) => d.startsWith("Content.") && fs.lstatSync(path.join(this.root, d)).isDirectory()).sort();
             this.sources = dirs.flatMap((dir) => walk(path.join(this.root, dir), ".cs").map((file) => ({ file, text: fs.readFileSync(file, "utf8") })));
         }
         return this.sources;
@@ -385,8 +388,8 @@ export class Checkout {
 
     /** Named colours exactly as the engine defines them: "Green" is #008000, "Lime" is #00FF00. */
     private loadColors(): void {
-        const file = path.join(this.root, "RobustToolbox", "Robust.Shared.Maths", "Color.cs");
-        if (!fs.existsSync(file)) {
+        const file = confinedFile(this.root, "RobustToolbox/Robust.Shared.Maths/Color.cs");
+        if (!file) {
             this.problems.push("RobustToolbox/Robust.Shared.Maths/Color.cs not found: named colours unavailable");
             return;
         }
@@ -405,7 +408,9 @@ export class Checkout {
         for (const name of fs.readdirSync(this.resources).filter((n) => /migration.*\.ya?ml$/.test(n)).sort()) {
             let data: unknown;
             try {
-                data = readYaml(path.join(this.resources, name));
+                const file = confinedFile(this.resources, name);
+                if (!file) continue;
+                data = readYaml(file);
             } catch (e) {
                 this.problems.push(`${name}: ${(e as Error).message.split("\n")[0]}`);
                 continue;

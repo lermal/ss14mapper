@@ -6,9 +6,18 @@ import path from "node:path";
 import sharp from "sharp";
 import type { FrameRef, RsiEntry, TextureIndex } from "../../src/pack/format";
 import { walk } from "./game";
+import { confinedFile } from "../confined-path";
 
 const PAGE_WIDTH = 2048;
 const MAX_PAGE_HEIGHT = 2048;
+const MAX_PACK_FRAMES = 500_000;
+
+/** Tile variants are indexed by an unsigned byte in a map. */
+export function tileVariants(value: unknown): number {
+    const n = typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
+    if (!Number.isInteger(n) || n < 1 || n > 256) throw new Error("Tile variants must be an integer between 1 and 256");
+    return n;
+}
 /** Transparent-free border around every frame, filled with the frame's edge pixels (no seams when scaled). */
 const PAD = 2;
 
@@ -18,7 +27,8 @@ interface Image {
     height: number;
 }
 
-async function decode(file: string): Promise<Image | null> {
+async function decode(file: string | null): Promise<Image | null> {
+    if (!file) return null;
     try {
         const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
         return { data, width: info.width, height: info.height };
@@ -38,7 +48,11 @@ class Pages {
     private shelf = 0;
     frames = 0;
 
-    constructor(private readonly outDir: string) {}
+    constructor(private readonly outDir: string, private readonly frameLimit: number) {}
+
+    checkBudget(count: number): void {
+        if (count > this.frameLimit - this.frames) throw new Error("Asset pack frame limit exceeded");
+    }
 
     /** Copies a w×h rectangle of `img` at (sx, sy) into the current page; returns where it went. */
     async place(img: Image, sx: number, sy: number, w: number, h: number): Promise<FrameRef> {
@@ -110,8 +124,9 @@ export async function packTextures(
     plain: Map<string, number>,
     outDir: string,
     problems: string[],
+    frameLimit = MAX_PACK_FRAMES,
 ): Promise<{ index: TextureIndex; frames: number }> {
-    const pages = new Pages(outDir);
+    const pages = new Pages(outDir, frameLimit);
     const rsi: Record<string, RsiEntry> = {};
 
     const metas = walk(texturesDir, "meta.json")
@@ -121,29 +136,32 @@ export async function packTextures(
 
     for (const key of metas) {
         const dir = path.join(texturesDir, key);
+        const metaFile = confinedFile(dir, "meta.json");
+        if (!metaFile) continue;
         let meta: RsiMeta;
         try {
-            meta = JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8").replace(/^﻿/, ""));
+            meta = JSON.parse(fs.readFileSync(metaFile, "utf8").replace(/^﻿/, ""));
         } catch (e) {
             problems.push(`${key}: unreadable meta.json`);
             continue;
         }
         const [sx, sy] = [Number(meta.size?.x ?? 32), Number(meta.size?.y ?? 32)];
         const states = meta.states ?? [];
-        const images = await Promise.all(states.map((s) => decode(path.join(dir, `${s.name}.png`))));
+        if (![sx, sy].every(n => Number.isSafeInteger(n) && n > 0)) throw new Error(`${key}: invalid frame size`);
         const entry: RsiEntry = { size: [sx, sy], states: {} };
         if (meta.license) entry.license = meta.license;
         if (meta.copyright) entry.copyright = meta.copyright;
 
-        for (let i = 0; i < states.length; i++) {
-            const state = states[i]!;
-            const img = images[i];
+        for (const state of states) {
+            const img = await decode(confinedFile(dir, `${state.name}.png`));
             if (!img) {
                 problems.push(`${key}: missing or unreadable ${state.name}.png`);
                 continue;
             }
             const cols = Math.max(1, Math.floor(img.width / sx));
             const directions = Number(state.directions ?? 1);
+            if (!Number.isSafeInteger(directions) || directions < 1) throw new Error(`${key}: invalid direction count`);
+            pages.checkBudget(directions);
             const refs: FrameRef[] = [];
             let index = 0;
             for (let d = 0; d < directions; d++) {
@@ -154,7 +172,7 @@ export async function packTextures(
                     break;
                 }
                 refs.push(await pages.place(img, fx, fy, sx, sy));
-                index += state.delays?.[d]?.length ?? 1;
+                index += Math.max(1, state.delays?.[d]?.length ?? 1);
             }
             if (refs.length) entry.states[state.name] = refs;
         }
@@ -163,12 +181,14 @@ export async function packTextures(
 
     const textures: TextureIndex["textures"] = {};
     for (const rel of [...plain.keys()].sort()) {
-        const img = await decode(path.join(texturesDir, rel));
+        const variants = tileVariants(plain.get(rel));
+        const img = await decode(confinedFile(texturesDir, rel));
         if (!img) {
             problems.push(`${rel}: missing or unreadable texture`);
             continue;
         }
-        const variants = Math.max(1, plain.get(rel)!);
+        if (variants > img.width) throw new Error(`${rel}: more tile variants than image columns`);
+        pages.checkBudget(variants);
         const w = Math.floor(img.width / variants);
         const frames: Array<[number, number, number, number, number]> = [];
         for (let v = 0; v < variants; v++) {

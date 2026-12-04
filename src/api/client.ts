@@ -44,6 +44,8 @@ export interface ClientOptions {
 export type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 export interface RequestOptions {
+    /** Recheck the settings owner after any asynchronous CSRF refresh, immediately before dispatch. */
+    canSend?: () => boolean;
     body?: unknown;
     /** A multipart body; the browser sets its Content-Type (with the boundary). */
     form?: FormData;
@@ -114,6 +116,7 @@ export class ApiClient {
     }
 
     private async send(method: Method, path: string, options: RequestOptions): Promise<Response> {
+        if (options.canSend && !options.canSend()) throw new ApiError(0, "Settings account changed");
         const headers: Record<string, string> = { Accept: "application/json" };
         if (options.body !== undefined && !options.form) headers["Content-Type"] = "application/json";
         if (method !== "GET") {
@@ -258,9 +261,9 @@ export class Api {
     }
 
     /** Stores a settings document over `revision`; a stale revision gives the server's current document. */
-    async putSettings(kind: SettingsKind, revision: number, data: unknown, keepalive = false): Promise<{ ok: true; doc: SettingsDoc } | { ok: false; doc: SettingsDoc }> {
+    async putSettings(kind: SettingsKind, revision: number, data: unknown, keepalive = false, canSend?: () => boolean): Promise<{ ok: true; doc: SettingsDoc } | { ok: false; doc: SettingsDoc }> {
         try {
-            return { ok: true, doc: await this.client.request<SettingsDoc>("PUT", `/settings/${kind}`, { body: { revision, data }, keepalive }) };
+            return { ok: true, doc: await this.client.request<SettingsDoc>("PUT", `/settings/${kind}`, { body: { revision, data }, keepalive, canSend }) };
         } catch (e) {
             if (e instanceof ApiError && e.status === 409 && isSettingsDoc(e.body)) return { ok: false, doc: e.body };
             throw e;

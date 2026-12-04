@@ -7,6 +7,7 @@ import { STORAGE_KEY as KEYS_KEY } from "./keymap";
 const CATEGORIES_PREFIX = categoriesKey("");
 
 export interface CrossTabTarget {
+    localKey?(key: string): string | null;
     /** The stored key overrides changed. */
     keysChanged(): void;
     /** The stored categories of these builds changed. */
@@ -26,8 +27,9 @@ export function handleStorageEvent(e: StorageEventLike, area: unknown, target: C
         target.keysChanged();
         return;
     }
-    if (e.key === KEYS_KEY) target.keysChanged();
-    else if (e.key.startsWith(CATEGORIES_PREFIX)) target.categoriesChanged([e.key.slice(CATEGORIES_PREFIX.length)]);
+    const key = target.localKey ? target.localKey(e.key) : e.key;
+    if (key === KEYS_KEY) target.keysChanged();
+    else if (key?.startsWith(CATEGORIES_PREFIX)) target.categoriesChanged([key.slice(CATEGORIES_PREFIX.length)]);
 }
 
 /** Listens for settings changed in other tabs; returns the stop function. */
