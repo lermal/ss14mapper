@@ -66,6 +66,19 @@ Keep Save draft and Publish as separate actions. Preserve the author's text afte
 
 ## Motion and constraints
 
+### Shared map editing
+
+Keep the 3/1/8 workbench proportions. Put the session button beside Save. Open a
+native dialog with the invitation first, followed by a divided participant list.
+Use the existing system font, panel, text and focus colours. Below 1000px keep
+the button compact and the dialog within the viewport, with 44px action targets.
+The map carries participant colours: anchor each remote pointer and its numbered
+name to a world position. Match that name in the list. Keep the camera local.
+Show the pending count and connection trouble in the workbench even with the
+dialog closed. The dialog offers copying, reconnecting or returning to the map
+according to the current state. Use opacity for brief feedback only when motion
+is enabled. Opening the panel by keyboard and closing with Escape restores focus.
+
 No ambient motion, entrance cascades, glowing surfaces, gradient headlines or marketing cards. Use motion only for loading and direct feedback, and respect reduced motion. No new dependencies. Canvas layers, menus and dialogs retain their necessary positioning. Do not replace legitimate three-item lists or semantic map colours just to satisfy a pattern ban.
 
 ## Sources

@@ -36,6 +36,9 @@ import { ACTIVE_PROFILE, SettingsProfile } from "./api/settings-profile";
 import { readMapFile, readMapResponse, remoteMapName } from "./map/import";
 import { dismissToast, showToast } from "./ui/toast";
 import { bindFormLinks } from "./ui/form-links";
+import { roomRequest, RoomError, SharedSession } from "./collab/client";
+import type { Joined } from "./collab/protocol";
+import { SessionPanel, roomMessage } from "./ui/shared-session";
 
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -205,6 +208,80 @@ const shell = new Shell(
     },
 );
 controller.onRefresh = () => shell.update();
+let shared: SharedSession | undefined;
+let sessionStatus = "";
+const panel = new SessionPanel($("topbar"), map, async () => {
+    const target = current;
+    const text = controller.text();
+    if (!target || text === null) return;
+    const build = fork();
+    let edited = false;
+    const stop = target.doc.onChange(() => { edited = true; });
+    let joined: Joined;
+    try { joined = await roomRequest<Joined>("create", { text, name: target.name, build }); }
+    finally { stop(); }
+    if (target !== current || edited || target.doc.journal.isOpen || fork() !== build) throw new RoomError(409);
+    const needsSave = target.doc.modified;
+    target.doc.restoreShared(joined.text);
+    attachShared(target.doc, joined, needsSave);
+}, () => void leaveShared(), () => void account?.signIn());
+
+function attachShared(doc: MapDocument, joined: Joined, needsSave = false) {
+    shared = new SharedSession(doc, joined, () => {
+        panel.update();
+        const status = [shared?.canUndo, shared?.canRedo, shared?.modified].join("/");
+        if (status !== sessionStatus) { sessionStatus = status; shell.update(); }
+    }, needsSave);
+    panel.session = shared;
+    controller.sharedText = () => shared!.exportText();
+    const url = new URL(location.href);
+    url.hash = "room=" + joined.invite;
+    history.replaceState(null, "", url);
+    panel.update();
+    shell.update();
+}
+function detachShared() {
+    if (!shared) return;
+    shared.close();
+    panel.session = shared = undefined;
+    controller.sharedText = undefined;
+    const url = new URL(location.href);
+    url.hash = "";
+    history.replaceState(null, "", url);
+    panel.update();
+    shell.update();
+}
+async function leaveShared() {
+    if (!shared || !current) return;
+    const session = shared;
+    const target = current;
+    let text = controller.text(); // finish the active gesture before checking pending changes
+    if (session.pending) {
+        const keep = await dialog(translate("Keep a local copy"), [translate("Copy includes your pending edits. Leave the session?")], [
+            { label: translate("Cancel"), value: false }, { label: translate("Keep a local copy"), value: true },
+        ], false);
+        if (!keep || shared !== session) return;
+        text = controller.text();
+    }
+    let edited = false;
+    const stop = target.doc.onChange(() => { edited = true; });
+    const entry = await library.create(target.name, fork(), text ?? target.doc.serialize());
+    stop();
+    if (!entry) return void showToast(translate("Could not save to this browser"));
+    void refreshLibrary();
+    if (shared !== session || target !== current) return;
+    if (edited || target.doc.journal.isOpen) return void showToast(translate("Copy saved. The map changed while saving. You are still in the session."));
+    target.id = entry.id;
+    detachShared();
+    syncUrl();
+    showToast(translate("Saved in this browser"));
+}
+canvasEl.addEventListener("pointermove", e => {
+    if (!shared) return;
+    const rect = canvasEl.getBoundingClientRect();
+    shared.cursor = map.worldAt(e.clientX - rect.left, e.clientY - rect.top);
+});
+canvasEl.addEventListener("pointerleave", () => { if (shared) shared.cursor = null; });
 controller.handle("help.shortcuts", () => shortcuts.toggle());
 controller.handle("file.open", () => pickFile());
 controller.handle("file.new", () => void newMap());
@@ -444,6 +521,11 @@ async function betterBuild(doc: MapDocument): Promise<{ id: string; missing: num
 
 /** Switches the build of the open map after saying what it costs; the start screen's choice applies at once. */
 async function setFork(id: string): Promise<void> {
+    if (shared) {
+        shell.forkSelect.value = shared.join.build;
+        showToast(translate("Keep a local copy to change the build."));
+        return;
+    }
     if (id === fork()) return;
     if (!shown || !current) return useFork(id);
     let missing = 0;
@@ -612,6 +694,7 @@ async function openText(o: Opened): Promise<void> {
         id = entry?.id ?? null;
         if (!entry && library.available) showToast(translate("Could not store the map in this browser"), undefined, 8000);
     }
+    detachShared();
     current = { name: o.name, doc, id };
     void refreshLibrary();
     await show();
@@ -761,7 +844,45 @@ async function reopenId(id: string): Promise<boolean> {
 
 const openId = params.get("open");
 const mapUrl = params.get("map");
-if (openId && (await reopenId(openId))) {
+window.addEventListener("hashchange", async event => {
+    const hash = new URL(event.newURL).hash;
+    if (!hash.startsWith("#room=") || hash.slice(6) === shared?.join.invite) return;
+    const leave = await leaveCurrent();
+    if (location.hash !== hash) return;
+    if (!leave) { history.replaceState(null, "", event.oldURL); return; }
+    controller.leaving = true;
+    location.reload();
+});
+if (location.hash.startsWith("#room=")) {
+    const invitation = location.hash.slice(6);
+    let retry = true;
+    while (retry) {
+        retry = false;
+        try {
+            await loadingScreen.show(translate("Shared editing"), translate("Joining session…"));
+            const joined = await roomRequest<Joined>("join", {}, invitation);
+            if (!forks.some(f => f.id === joined.build)) throw new Error("build");
+            useFork(joined.build);
+            current = { name: joined.name, doc: new MapDocument(joined.text), id: null };
+            await show();
+            if (controller.current?.doc !== current.doc) throw new Error("build");
+            attachShared(current.doc, joined);
+        } catch (e) {
+            loadingScreen.hide();
+            const reason = e instanceof Error && e.message === "build" ? translate("This build is unavailable. Check the build list and try again.")
+                : roomMessage(e instanceof RoomError ? e.status : 0);
+            showStart(reason);
+            const signIn = e instanceof RoomError && e.status === 401 && account;
+            const action = await dialog(translate("Shared editing"), [reason], [
+                { label: translate("Back to maps"), value: "back" },
+                { label: signIn ? translate("Sign in") : translate("Reconnect"), value: "retry", kind: "primary" },
+            ], "back");
+            if (action === "retry" && signIn) await account!.signIn();
+            else if (action === "retry") retry = true;
+            else { const url = new URL(location.href); url.hash = ""; history.replaceState(null, "", url); }
+        }
+    }
+} else if (openId && (await reopenId(openId))) {
     // reopened after a reload
 } else if (mapUrl) await openUrl(mapUrl);
 else {

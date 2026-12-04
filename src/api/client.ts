@@ -44,6 +44,7 @@ export interface ClientOptions {
 export type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 export interface RequestOptions {
+    signal?: AbortSignal;
     /** Recheck the settings owner after any asynchronous CSRF refresh, immediately before dispatch. */
     canSend?: () => boolean;
     body?: unknown;
@@ -130,6 +131,7 @@ export class ApiClient {
                 credentials: "include",
                 body: options.form ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
                 keepalive: options.keepalive,
+                signal: options.signal,
             });
         } catch {
             throw new ApiError(0, UNREACHABLE);

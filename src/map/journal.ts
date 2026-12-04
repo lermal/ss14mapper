@@ -22,6 +22,7 @@ export interface Change {
 }
 
 export interface Edit {
+    owners: Set<number>;
     label: string;
     /** A previous document state that this edit restores exactly. */
     restores?: Edit | null;
@@ -32,6 +33,15 @@ export interface Edit {
 }
 
 export class Journal {
+    /** Transaction boundary, including the end of a multi-step pointer gesture. */
+    committed?: (edit: Edit) => void;
+
+    clearHistory(): void {
+        if (this.open || this.current) throw new Error("Finish the current edit first");
+        this.done.length = this.undone.length = 0;
+        this.saved = null;
+    }
+
     private readonly done: Edit[] = [];
     private readonly undone: Edit[] = [];
     private current: Edit | null = null;
@@ -46,6 +56,14 @@ export class Journal {
      * of the change (the owner updates its indexes there).
      */
     constructor(private readonly settle: (entities: Set<number>) => void = () => {}) {}
+
+    noteOwner(uid: number): void {
+        if (this.committed) this.current?.owners.add(uid);
+    }
+
+    notify(change: Change, label: string): void {
+        for (const listener of this.listeners) listener(change, label);
+    }
 
     /** Calls `listener` after every committed edit, undo and redo. Returns a function that unsubscribes. */
     subscribe(listener: (change: Change, label: string) => void): () => void {
@@ -69,6 +87,7 @@ export class Journal {
     private push(e: Edit): void {
         this.done.push(e);
         this.undone.length = 0;
+        this.committed?.(e);
     }
 
     /** Runs `fn` as one undoable edit (a step of the open edit after `begin`). */
@@ -89,6 +108,7 @@ export class Journal {
         }
         if (!edit.assignments.length) return result;
         if (this.open) {
+            for (const uid of edit.owners) this.open.owners.add(uid);
             this.open.assignments.push(...edit.assignments);
             for (const uid of edit.entities) this.open.entities.add(uid);
             for (const [k, t] of edit.tiles) this.open.tiles.set(k, t);
@@ -203,8 +223,8 @@ export class Journal {
             })),
         };
         revert(last);
-        this.push(edit);
         this.settle(edit.entities);
+        this.push(edit);
         this.emit(edit);
         return true;
     }
@@ -236,7 +256,7 @@ export class Journal {
 }
 
 function newEdit(label: string): Edit {
-    return { label, assignments: [], entities: new Set(), tiles: new Map(), decals: new Map() };
+    return { label, assignments: [], owners: new Set(), entities: new Set(), tiles: new Map(), decals: new Map() };
 }
 
 function revert(e: Edit): void {

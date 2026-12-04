@@ -26,7 +26,48 @@ MAPPER_SITE_URL=http://127.0.0.1:8767 npm run build
 
 For tests that use real maps, see [the corpus tool](tools/corpus.mjs). Set `SS14MAPPER_ENGINE` to a RobustToolbox checkout to compare the noise implementation with the engine source.
 
+## Shared map editing
+
+Sign in, open a map and choose **Share map → Start session → Copy link**.
+Other signed-in users can open the link to join the current revision. Save
+writes a confirmed YAML copy to the browser library. Download exports that
+revision. **Keep a local copy** leaves the session.
+
+Sessions use the [Laravel API](https://github.com/lermal/ss14mapper-api) and
+its existing Sanctum login. For local development, run the API with its migrations
+and set `VITE_API_URL=/api` and `SS14MAPPER_DEV_API` to its local origin before
+starting Vite. Configure the editor origin for the API's normal SPA login.
+The API stores the map and history in its database. Invitations survive API
+restarts and expire after 24 hours without participants. Presence expires after
+12 seconds. Reopening an invitation starts a new participant history.
+
+The API includes a standalone YAML command built from this editor. After
+changing the map model or patch protocol, run `npm run build:collab-map` and
+copy `node_modules/.cache/collaboration-map.mjs` to
+`resources/collaboration/map.mjs` in the API repository.
+
+The journal sends each completed gesture as a transaction. The server orders
+transactions and checks the previous values and intervening revisions. Cells
+are keyed by grid and coordinates, decals by grid and decal ID, and other edits
+by entity UID and component. A stale overlapping transaction is rejected in
+full. Undo and redo use the same checks against the participant's own history.
+Clients poll for revisions and presence about four times per second while idle
+and send queued actions on commit. Reconnecting with the same tab retries its
+pending sequence number. A gap of more than 256 revisions triggers a fresh
+snapshot with the participant's last receipt. Keep the tab open until the pending
+count clears.
+
+Brush strokes, shapes, symmetry, moving, rotating, flipping, copy/paste and
+deleting selections share their resulting entity, tile and decal edits. The same
+journal covers prototype and component changes (including YAML), container
+contents, device links, device lists and the map's saved parallax. Selection,
+camera, zoom, rulers, tools and background previews stay local to each editor.
+
+Sessions support map formats 6 and 7. Each account can host 32 active sessions. A session supports up to
+1024 participant identities, a 16 MiB creation request and a 12 MiB action request. The map and its change log share a 64 MiB payload budget per room.
+
 ## Public site hosting
+
 
 Export `MAPPER_SITE_URL` (the public editor origin) and `VITE_API_URL` (the API origin) in your build environment. Keep deployment values in a private file outside the repository. Run `npm run build` and publish the contents of `dist/`, including the nested HTML files. The build checks the HTML, canonical and language links, sitemap, robots.txt and share image.
 

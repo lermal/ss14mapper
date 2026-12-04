@@ -88,6 +88,7 @@ export class MapCanvas {
     view: View = { x: 0, y: 0, scale: 1 };
     /** Drawn on the overlay canvas, which lies over the map; redrawing it never touches the cached chunks. */
     overlay: Overlay | null = null;
+    presenceOverlay?: (context: CanvasRenderingContext2D) => void;
     /** Drawn behind the map (the parallax) on every paint; it skips the work itself when the view has not moved. */
     background: { paint(view: { eye: [number, number]; scale: number }): void } | null = null;
 
@@ -271,6 +272,11 @@ export class MapCanvas {
         g.save();
         this.overlay(g, PPM * this.view.scale);
         g.restore();
+        if (this.presenceOverlay) {
+            g.save();
+            this.presenceOverlay(g);
+            g.restore();
+        }
     }
 
     private paint(): void {

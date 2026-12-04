@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "build:collab-map": "rolldown tools/collaboration-map.ts --format esm --platform node -o node_modules/.cache/collaboration-map.mjs",
     "build": "tsc --noEmit && vite build && node tools/check-public-build.mjs",
     "check-site": "node tools/check-public-site.mjs",
     "check-redirects": "node tools/check-domain-redirects.mjs",

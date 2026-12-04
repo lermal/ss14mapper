@@ -1444,9 +1444,10 @@ export class EditorController {
      */
     download(): void {
         if (!this.session) return;
-        this.endGesture(false);
-        const { doc, name } = this.session;
-        const blob = new Blob([doc.serialize()], { type: "text/yaml" });
+        const text = this.text();
+        if (text === null) return;
+        const { name } = this.session;
+        const blob = new Blob([text], { type: "text/yaml" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
         a.download = name;
@@ -1456,10 +1457,11 @@ export class EditorController {
     }
 
     /** The open map's text as it would be saved now (an open gesture is closed first), or null. */
+    sharedText?: () => string | null;
     text(): string | null {
         if (!this.session) return null;
         this.endGesture(false);
-        return this.session.doc.serialize();
+        return this.sharedText ? this.sharedText() : this.session.doc.serialize();
     }
 
     /** Gives the open map another name (Save as). */

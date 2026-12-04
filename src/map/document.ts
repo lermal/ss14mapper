@@ -43,6 +43,33 @@ import {
 /** Order of entity groups and tile names in files saved by the game (case-insensitive). */
 const nameOrder = new Intl.Collator("en").compare;
 
+function fragment(body: string, indent: number): YItem {
+    const first = body.split("\n").find(l => l.trim() && !l.trimStart().startsWith("#"));
+    if (!first?.startsWith(" ".repeat(indent) + "- ")) throw new Error("Invalid item indentation");
+    const root = parseDocument("list:\n" + body + "\n").root;
+    const list = asSeq(get(root, "list"));
+    const item = list?.items[0];
+    if (root.entries.length !== 1 || list?.items.length !== 1 || !item || !asMap(item.value) || itemText(item, indent) !== body)
+        throw new Error("Invalid YAML fragment");
+    checkNode(item.value, "");
+    return item;
+}
+
+function checkSharedComponent(item: YItem): void {
+    const type = text(get(item.value, "type"));
+    if (!type) throw new Error("Missing component type");
+    if (type !== "MapGrid") return;
+    const chunks = get(item.value, "chunks");
+    if (!chunks || (chunks.kind === "scalar" && chunks.value === "{}")) return;
+    if (chunks.kind !== "map") throw new Error("Invalid grid chunks");
+    for (const e of chunks.entries) {
+        const version = Number(text(get(e.value, "version")) ?? 6);
+        const tiles = text(get(e.value, "tiles"));
+        if (!/^-?\d+,-?\d+$/.test(e.key.value) || !Number.isInteger(version) || !tiles ||
+            decodeChunk(tiles, version).length !== CHUNK_SIZE * CHUNK_SIZE) throw new Error("Invalid tile chunk");
+    }
+}
+
 /** Path from the root to an entity's item; every element must be marked changed when the entity is. */
 interface EntityRecord {
     uid: number;
@@ -61,6 +88,7 @@ export interface Transform {
 
 /** A tile to paint with `setTiles`. */
 export interface TileEdit {
+    flags?: number;
     x: number;
     y: number;
     /** Tile name; "Space" erases. */
@@ -227,6 +255,96 @@ function normalizeAngle(radians: number): number {
 }
 
 export class MapDocument {
+    shared?: {
+        allocateUid(): number;
+        decalId(min: number): number;
+        history(redo: boolean): void;
+        markSaved(): void;
+        canUndo: boolean;
+        canRedo: boolean;
+        modified: boolean;
+    };
+
+    entitySource(uid: number): string | null {
+        const rec = this.records.get(uid);
+        return rec ? JSON.stringify([rec.proto, itemText(rec.item, 2)]) : null;
+    }
+
+    componentSources(uid: number): Map<string, string> {
+        const list = asSeq(get(this.records.get(uid)?.item.value, "components"));
+        return new Map(list?.items.map(c => [text(get(c.value, "type"))!, itemText(c, 4)]));
+    }
+
+    componentSource(uid: number, type: string): string | null {
+        const item = this.component(uid, type);
+        return item ? itemText(item, 4) : null;
+    }
+
+    /** Applies a validated collaboration fragment inside the enclosing journal transaction. */
+    replaceEntity(uid: number, source: string | null): void {
+        let next: { proto: string; item: YItem } | undefined;
+        if (source !== null) {
+            const parts = JSON.parse(source);
+            if (!Array.isArray(parts) || parts.length !== 2) throw new Error("Invalid entity");
+            const [proto, body] = parts;
+            if (typeof proto !== "string" || typeof body !== "string") throw new Error("Invalid entity");
+            const item = fragment(body, 2);
+            if (text(get(item.value, "uid")) !== String(uid)) throw new Error("Invalid uid");
+            const components = get(item.value, "components");
+            if (components) {
+                if (components.kind !== "seq" && !(components.kind === "scalar" && components.value === "[]")) throw new Error("Invalid components");
+                for (const c of asSeq(components)?.items ?? []) checkSharedComponent(c);
+            }
+            next = { proto, item };
+        }
+        const old = this.records.get(uid);
+        if (old) {
+            const list = asSeq(old.groupEntities.value)!;
+            if (list.items.length === 1) this.journal.splice(this.groups, "items", this.groups.items.indexOf(old.group), 1);
+            else this.journal.splice(list, "items", list.items.indexOf(old.item), 1);
+            this.touch(this.entitiesEntry, old.group, old.groupEntities);
+            this.unindex(uid);
+            this.changeEntityCount(-1);
+        }
+        if (next) {
+            this.insertEntity(next.proto, uid, next.item);
+            if (old) {
+                const former = this.former.get(uid) ?? [];
+                former.push(old, this.record(uid));
+                this.former.set(uid, former);
+            }
+        }
+        this.journal.note([uid]);
+    }
+
+    replaceComponent(uid: number, type: string, source: string | null, position: number): void {
+        const { entry, list } = this.componentList(uid);
+        const at = list.items.findIndex(c => text(get(c.value, "type")) === type);
+        const item = source === null ? null : fragment(source, 4);
+        if (item && text(get(item.value, "type")) !== type) throw new Error("Invalid component");
+        if (item) checkSharedComponent(item);
+        this.journal.splice(list, "items", at < 0 ? Math.min(position, list.items.length) : at, at < 0 ? 0 : 1, ...(item ? [item] : []));
+        this.touch(entry);
+        this.touchEntity(this.record(uid));
+        this.resync([uid]);
+        this.journal.note([uid]);
+    }
+
+    nullspaceHas(uid: number): boolean {
+        return !!asSeq(get(this.yaml.root, "nullspace"))?.items.some(i => text(i.value) === String(uid));
+    }
+
+    setNullspace(uid: number, included: boolean): void {
+        let entry = entryOf(this.yaml.root, "nullspace");
+        if (!entry) {
+            entry = { key: scalar("nullspace"), value: seq([]) };
+            const at = this.yaml.root.entries.findIndex(e => e.key.value === "tilemap");
+            this.journal.splice(this.yaml.root, "entries", Math.max(0, at), 0, entry);
+        }
+        if (included) this.insertUid(entry, uid);
+        else this.removeUid(entry, uid);
+    }
+
     readonly yaml: YDocument;
     readonly journal = new Journal((entities) => this.resync(entities));
     private readonly records = new Map<number, EntityRecord>();
@@ -249,6 +367,29 @@ export class MapDocument {
 
     get format(): number {
         return Number(text(get(get(this.yaml.root, "meta"), "format")) ?? 0);
+    }
+
+    stampRevision(stamp: string): void {
+        const meta = entryOf(this.yaml.root, "meta");
+        const fields = asMap(meta?.value);
+        const time = fields && entryOf(fields, "time");
+        if (meta && time?.value.kind === "scalar" && time.value.value !== stamp) {
+            time.value.value = stamp;
+            delete time.src;
+            delete meta.src;
+        }
+    }
+
+    /** Reconcile an optimistic branch after the server ordered a competing edit. */
+    restoreShared(source: string): void {
+        const old = this.uids();
+        Object.assign(this.yaml, parseDocument(source));
+        this.known.clear();
+        this.former.clear();
+        this.containerEdits = undefined;
+        this.reindex();
+        this.journal.clearHistory();
+        this.journal.notify({ entities: [...new Set([...old, ...this.uids()])], tiles: [], decals: [] }, "Sync");
     }
 
     // -----------------------------------------------------------------------------------------
@@ -441,6 +582,10 @@ export class MapDocument {
         return this.childIndex;
     }
 
+    hasChildren(uid: number): boolean {
+        return !!this.childIndex.get(uid)?.size;
+    }
+
     tilemap(): Map<number, string> {
         const m = asMap(get(this.yaml.root, "tilemap"));
         return new Map((m?.entries ?? []).map((e) => [Number(e.key.value), text(e.value) ?? ""]));
@@ -468,6 +613,28 @@ export class MapDocument {
         return decodeChunk(text(get(chunk.entry.value, "tiles"))!, chunk.version)[locate(x, y).index] ?? EMPTY_TILE;
     }
 
+    /** A transaction reads many neighbouring cells. Decode each addressed chunk once. */
+    tileReader(): (grid: number, x: number, y: number) => Tile {
+        const grids = new Map<number, Map<string, YEntry>>();
+        const decoded = new Map<YEntry, Tile[]>();
+        return (grid, x, y) => {
+            let chunks = grids.get(grid);
+            if (!chunks) {
+                const node = get(this.component(grid, "MapGrid")?.value, "chunks");
+                grids.set(grid, chunks = new Map(asMap(node)?.entries.map(e => [e.key.value, e])));
+            }
+            const pos = locate(x, y);
+            const chunk = chunks.get(`${pos.chunkX},${pos.chunkY}`);
+            if (!chunk) return EMPTY_TILE;
+            let values = decoded.get(chunk);
+            if (!values) {
+                values = decodeChunk(text(get(chunk.value, "tiles"))!, Number(text(get(chunk.value, "version")) ?? 6));
+                decoded.set(chunk, values);
+            }
+            return values[pos.index] ?? EMPTY_TILE;
+        };
+    }
+
     // -----------------------------------------------------------------------------------------
     // Decals
 
@@ -482,6 +649,46 @@ export class MapDocument {
     /** One decal of a grid, or undefined when there is no such decal. */
     decal(grid: number, id: string): Decal | undefined {
         return this.records.has(grid) ? this.findDecal(grid, id)?.decal : undefined;
+    }
+
+    decalChunkUid(grid: number, id: string): number | undefined {
+        const { chunk } = parseDecalId(id);
+        return chunk && this.chunkEntities(grid).find(c => sameChunk(c.chunk, chunk))?.uid;
+    }
+
+    /** Replicate a decal by its stable map ID, including an independently allocated chunk entity. */
+    replaceDecal(grid: number, id: string, decal: Decal | null, chunkUid?: number): void {
+        if (!this.component(grid, "MapGrid")) throw new Error("Missing grid");
+        const existing = this.decal(grid, id);
+        if (!decal) { this.deleteDecal(grid, id); return; }
+        const { local, chunk } = parseDecalId(id);
+        if (decal.id !== id || !Number.isSafeInteger(local) || local > 2147483647 ||
+            !Number.isFinite(decal.x) || !Number.isFinite(decal.y) || typeof decal.proto !== "string" ||
+            typeof decal.cleanable !== "boolean" || (chunk && !sameChunk(chunk, chunkOf(decal.x, decal.y)))) throw new Error("Invalid decal");
+        const props = decalProps(decal, true);
+        if (existing) {
+            this.setDecalProperties(grid, id, props);
+            this.moveDecal(grid, id, decal.x, decal.y);
+            return;
+        }
+        if (chunk && chunkUid === undefined) throw new Error("Missing chunk identity");
+        const store = chunk ? this.chunkStore(grid, chunk, chunkUid) : this.decalGridStore(grid).store;
+        if (chunk) {
+            const fields = asMap(store.component.value)!;
+            const max = entryOf(fields, "maxDecalId");
+            if (local > Number(text(max?.value) ?? 0)) {
+                if (max) this.setScalar(max, String(local));
+                else this.journal.splice(fields, "entries", 1, 0, { key: scalar("maxDecalId"), value: scalar(String(local)) });
+            }
+        }
+        this.addToStore(store, local, props, `${formatFloat(decal.x)},${formatFloat(decal.y)}`);
+        this.journal.note([], [], [[grid, id]]);
+    }
+
+    private freeDecalId(min: number, used: Set<number>): number {
+        let id = this.shared?.decalId(min) ?? min;
+        while (used.has(id)) id = this.shared?.decalId(id + 1) ?? id + 1;
+        return id;
     }
 
     private decalStores(grid: number): DecalStore[] {
@@ -572,7 +779,8 @@ export class MapDocument {
         for (const t of targets) if (t.src !== undefined) this.journal.set(t, "src", undefined);
     }
 
-    private touchEntity(rec: EntityRecord): void {
+    private touchEntity(rec: EntityRecord, noteOwner = true): void {
+        if (noteOwner) this.journal.noteOwner(rec.uid);
         this.touch(this.entitiesEntry, rec.group, rec.groupEntities, rec.item);
     }
 
@@ -660,6 +868,7 @@ export class MapDocument {
     }
 
     private nextUid(): number {
+        if (this.shared) return this.shared.allocateUid();
         let uid = 1;
         for (const id of this.records.keys()) if (id >= uid) uid = id + 1;
         return uid;
@@ -772,7 +981,7 @@ export class MapDocument {
                 const key = `${chunkX},${chunkY}`;
                 let chunk = byChunk.get(key);
                 if (!chunk) byChunk.set(key, (chunk = { chunkX, chunkY, tiles: new Map() }));
-                chunk.tiles.set(index, { id: idOf(c.name), flags: 0, variant: c.variant ?? 0, rotationMirroring: version >= 7 ? c.rotationMirroring ?? 0 : 0 });
+                chunk.tiles.set(index, { id: idOf(c.name), flags: c.flags ?? 0, variant: c.variant ?? 0, rotationMirroring: version >= 7 ? c.rotationMirroring ?? 0 : 0 });
                 noted.push([grid, c.x, c.y]);
             }
             if (!byChunk.size) return;
@@ -811,7 +1020,7 @@ export class MapDocument {
             }
             if (added.length) this.journal.splice(chunksMap, "entries", chunksMap.entries.length, 0, ...added);
             this.touch(chunksEntry, mapGrid, this.componentList(grid).entry);
-            this.touchEntity(this.record(grid));
+            this.touchEntity(this.record(grid), false);
             this.journal.note([], noted);
         });
     }
@@ -975,6 +1184,7 @@ export class MapDocument {
                     any = true;
                 }
                 for (const it of items) {
+                    if (this.shared) local = this.shared.decalId(local);
                     it.local = local++;
                     ids.push(decalId(it.local));
                 }
@@ -998,7 +1208,7 @@ export class MapDocument {
                     for (const it of group) {
                         // TryAllocateDecalId, as insertDecal
                         let local = used.size === 0 && max === 0 ? 0 : max + 1;
-                        while (used.has(local)) local++;
+                        local = this.freeDecalId(local, used);
                         used.add(local);
                         if (local > max) max = local;
                         it.local = local;
@@ -1037,6 +1247,7 @@ export class MapDocument {
                 if (!any || n + 1 > local) local = n + 1;
                 any = true;
             }
+            if (this.shared) local = this.shared.decalId(local);
             this.addToStore(store, local, props, position);
             return decalId(local);
         }
@@ -1048,7 +1259,7 @@ export class MapDocument {
         const used = new Set([...this.storeDecals(store)].map((d) => Number(d.entry.key.value)));
         // TryAllocateDecalId: 0 for an empty chunk, else after the highest id given so far
         let local = used.size === 0 && max === 0 ? 0 : max + 1;
-        while (used.has(local)) local++;
+        local = this.freeDecalId(local, used);
         if (local > max) {
             if (maxEntry) this.setScalar(maxEntry, String(local));
             else this.journal.splice(fields, "entries", 1, 0, { key: scalar("maxDecalId"), value: scalar(String(local)) });
@@ -1237,10 +1448,11 @@ export class MapDocument {
     }
 
     /** The `DecalChunk` collection of a grid's chunk, with the chunk entity made when missing. */
-    private chunkStore(grid: number, chunk: [number, number]): DecalStore {
+    private chunkStore(grid: number, chunk: [number, number], assigned?: number): DecalStore {
         let uid = this.chunkEntities(grid).find((c) => sameChunk(c.chunk, chunk))?.uid;
         if (uid === undefined) {
-            uid = this.nextUid();
+            uid = assigned ?? this.nextUid();
+            if (this.records.has(uid)) throw new Error("Conflict");
             const info: Array<[string, YNode]> = [["type", scalar("ChunkEntity")], ["root", scalar(String(grid))]];
             if (chunk[0] !== 0 || chunk[1] !== 0) info.push(["chunk", scalar(`${chunk[0]},${chunk[1]}`)]);
             this.insertEntity(CHUNK_ENTITY, uid, { value: map([["uid", scalar(String(uid))], ["components", seq([map(info)])]]) });
@@ -1460,6 +1672,11 @@ export class MapDocument {
         return this.devices.linksTo(uid);
     }
 
+    sharedReferences(uid: number): number[] {
+        if (!asSeq(get(this.records.get(uid)?.item.value, "components"))) return [];
+        return this.devices.namedEntities(uid);
+    }
+
     /** Signal ports of an entity: the pack's (game code's included) and those its overrides add. */
     signalPorts(uid: number, pack: DevicePack): { source: string[]; sink: string[] } {
         return this.devices.signalPorts(uid, pack);
@@ -1677,27 +1894,33 @@ export class MapDocument {
     }
 
     get canUndo(): boolean {
+        if (this.shared) return this.shared.canUndo;
         return this.journal.canUndo;
     }
 
     get canRedo(): boolean {
+        if (this.shared) return this.shared.canRedo;
         return this.journal.canRedo;
     }
 
     /** Whether there are edits since the map was opened or `markSaved` last called. */
     get modified(): boolean {
+        if (this.shared) return this.shared.modified || this.journal.isOpen;
         return this.journal.isModified;
     }
 
     markSaved(): void {
         this.journal.markSaved();
+        this.shared?.markSaved();
     }
 
     undo(): string | null {
+        if (this.shared) { this.shared.history(false); return null; }
         return this.journal.undo();
     }
 
     redo(): string | null {
+        if (this.shared) { this.shared.history(true); return null; }
         return this.journal.redo();
     }
 

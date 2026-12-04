@@ -393,6 +393,18 @@ export class DeviceEdits {
         for (const t of refs.get(uid) ?? []) this.referrers.get(t)?.delete(uid);
         refs.delete(uid);
         if (!this.host.has(uid)) return;
+        const named = this.namedEntities(uid);
+        if (!named.length) return;
+        refs.set(uid, named);
+        for (const t of named) {
+            let set = this.referrers.get(t);
+            if (!set) this.referrers.set(t, (set = new Set()));
+            set.add(uid);
+        }
+    }
+
+    /** Known entity references in the current YAML, including containers and device links. */
+    namedEntities(uid: number): number[] {
         const named = new Set<number>();
         for (const ref of REFERENCES) {
             const node = get(this.host.component(uid, ref.type)?.value, ref.field);
@@ -401,13 +413,7 @@ export class DeviceEdits {
             for (const id of ids) if (Number.isFinite(id)) named.add(id);
         }
         for (const id of referencedBy(this.host.components(uid))) named.add(id);
-        if (!named.size) return;
-        refs.set(uid, [...named]);
-        for (const t of named) {
-            let set = this.referrers.get(t);
-            if (!set) this.referrers.set(t, (set = new Set()));
-            set.add(uid);
-        }
+        return [...named];
     }
 
     /** Entities whose references changed here (seen before the change is reported). */

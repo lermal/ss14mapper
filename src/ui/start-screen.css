@@ -1,7 +1,9 @@
 .start { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.5; }
-.start .st-top { display: flex; align-items: center; gap: 12px; min-height: 61px; flex: none; padding: 8px 24px; box-sizing: border-box; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 600; }
+.start .st-top { --header-control-width: 100px; display: flex; align-items: center; gap: 12px; min-height: 61px; flex: none; padding: 8px 24px; box-sizing: border-box; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 600; }
 .start .st-grow { flex: 1; }
-.start .st-language { min-height: 36px; width: 100px; max-width: 100px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text-2); font-size: 13px; }
+.start .st-language, .start .st-top .tb-signin { box-sizing: border-box; width: var(--header-control-width); height: 44px; padding-inline: 10px; font-size: 14px; font-weight: 400; }
+.start .st-language { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text-2); }
+.start .st-top .tb-signin { justify-content: center; }
 .start .st-link { min-height: 44px; padding: 8px 0; border: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 400; text-align: left; }
 .start .st-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
 .start main { flex: 1; width: min(1040px, 100%); margin: 0 auto; padding: clamp(32px, 7vh, 72px) 32px 48px; box-sizing: border-box; }
@@ -54,7 +56,6 @@
   .start .st-cols { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .start .st-library { border-left: 0; border-top: 1px solid var(--border); padding: 24px 0 0; }
   .start .st-top { flex-wrap: wrap; padding: 8px 20px; }
-  .start .st-language { min-height: 44px; }
   .start .st-drop { padding: 20px; }
   .start .st-heads .st-link { min-height: 44px; }
   .start .st-footer { padding: 8px 20px; gap: 0 20px; }
@@ -63,19 +64,17 @@
 }
 
 /* The server-rendered workspace keeps its dimensions while scripts and data load. */
-.start .st-account-slot { display: flex; flex: none; width: 94px; min-width: 0; justify-content: flex-end; }
+.start .st-account-slot { display: flex; flex: none; width: var(--header-control-width); min-width: 0; justify-content: flex-end; }
 .start .st-account-slot .tb-account { min-width: 0; max-width: 100%; }
-.start .st-account-slot .tb-user { max-width: 100%; }
-.start .st-account-slot button { min-height: 44px; }
+.start .st-account-slot .tb-user { max-width: 100%; min-height: 44px; }
 .start .st-account-slot .tb-user > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .start .st-links { display: flex; flex-wrap: wrap; gap: 4px 24px; }
 .start .st-messages:not(:has(.st-error:not(:empty), noscript > p)) { display: none; }
 .start .st-drop-hint { min-height: 42px; }
 .start .st-recents { min-height: 112px; }
 @media (max-width: 380px) {
-  .start .st-top { gap: 8px; padding-inline: 12px; }
+  .start .st-top { --header-control-width: 84px; gap: 8px; padding-inline: 12px; }
   .start .st-grow { display: none; }
-  .start .st-language { width: 90px; padding-inline: 6px; }
-  .start .st-account-slot { width: 80px; }
-  .start .st-account-slot .tb-signin { padding-inline: 6px; }
+  .start .st-language { margin-inline-start: auto; }
+  .start .st-language, .start .st-top .tb-signin { padding-inline: 6px; }
 }
