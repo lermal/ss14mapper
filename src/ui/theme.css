@@ -61,3 +61,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+.dlg .shuttle-status { margin-top: 12px; overflow-wrap: anywhere; }
+.shuttle-list { max-height: min(44dvh, 360px); overflow: auto; }
+.shuttle-row { display: grid; width: 100%; gap: 2px; min-height: 44px; padding: 6px 8px; text-align: left; overflow-wrap: anywhere; color: var(--text); background: transparent; border: 0; border-bottom: 1px solid var(--border); }
+.shuttle-row small { color: var(--muted); }
+.shuttle-row:hover, .shuttle-row:focus-visible { background: var(--raised); }

@@ -15,6 +15,7 @@ export interface Fork {
     name: string;
     /** The build's repository, for the link to its source. */
     repo?: string;
+    commit?: string;
     /** URL of the pack's directory, ending with a slash. */
     pack: string;
 }
@@ -25,6 +26,7 @@ export interface ShellHooks {
     recent(): MenuItem[];
     /** Manage library. */
     library(): void;
+    openShuttle(): void;
     settings(): void;
     panels(): MenuItem[];
     shortcuts(): void;
@@ -192,6 +194,7 @@ export class Shell {
                 items: () => [
                     cmd(translate("New map…"), "file.new"),
                     cmd(translate("Open file…"), "file.open"),
+                    { label: translate("Open shuttle from build…"), run: hooks.openShuttle },
                     { label: translate("Open recent"), sub: () => {
                         const list = hooks.recent();
                         return list.length ? list : [{ label: translate("No maps in this browser"), disabled: true }];

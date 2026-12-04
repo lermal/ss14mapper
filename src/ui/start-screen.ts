@@ -8,6 +8,7 @@ import type { Fork } from "./shell";
 export interface StartHooks {
     setFork(id: string): void;
     open(): void;
+    openShuttle(): void;
     newMap(): void;
     reopen(m: LibraryEntry): void;
     manage(): void;
@@ -68,6 +69,7 @@ export class StartScreen {
         else add.style.visibility = "hidden";
         const drop = container.querySelector<HTMLElement>(".st-drop")!;
         const open = action("#start-open", () => hooks.open());
+        const shuttle = action("#start-shuttle", hooks.openShuttle);
         const make = action("#start-new", () => hooks.newMap());
         // the page takes the drop itself; the zone only shows where it goes
         drop.addEventListener("dragenter", () => drop.classList.add("over"));
@@ -77,7 +79,7 @@ export class StartScreen {
         drop.addEventListener("drop", () => drop.classList.remove("over"));
         this.error = container.querySelector<HTMLElement>(".st-error")!;
         this.status = container.querySelector<HTMLElement>("#start-status")!;
-        this.controls = [this.fork, open, make];
+        this.controls = [this.fork, open, shuttle, make];
         for (const control of this.controls) control.disabled = true;
         this.recent = container.querySelector<HTMLElement>(".st-recents")!;
         action("#start-manage", () => hooks.manage());

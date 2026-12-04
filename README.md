@@ -2,6 +2,8 @@
 
 Edit [Space Station 14](https://spacestation14.com) maps in your browser. Choose the fork that the map belongs to, open a shuttle, station or point of interest, then download your edits as a YAML file for the game. You can work on a map without building the game client or starting a server. The editor is an early prototype.
 
+Choose **Open shuttle from build…** on the start screen or in the **File** menu to browse a build’s shuttle files by name or folder. The editor reads YAML files under `Shuttle` or `Shuttles` directories in `Resources/Maps` from the public GitHub revision used for the asset pack. Each selection opens a new browser-library copy. Use **Save** to keep edits in this browser or **Download .yml** to export them.
+
 ## Development
 
 From the repository root, install the dependencies and start the editor:

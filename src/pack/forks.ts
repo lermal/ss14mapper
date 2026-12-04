@@ -28,7 +28,7 @@ async function getJson<T>(url: string): Promise<T> {
 export async function loadForks(): Promise<Fork[]> {
     if (API_URL) {
         const forks = await getJson<ApiFork[]>(`${API_URL}/forks`);
-        return forks.map((f) => ({ id: f.id, name: f.name, repo: f.repo, pack: f.pack }));
+        return forks.map((f) => ({ id: f.id, name: f.name, repo: f.repo, commit: f.commit, pack: f.pack }));
     }
     const forks = await getJson<Omit<Fork, "pack">[]>("/packs/index.json");
     return forks.map((f) => ({ ...f, pack: `/packs/${f.id}/` }));

@@ -30,6 +30,7 @@ import { Panels } from "./ui/panels";
 import { Shell, type Fork } from "./ui/shell";
 import { ShortcutsOverlay } from "./ui/shortcuts";
 import { StartScreen } from "./ui/start-screen";
+import { chooseShuttle } from "./ui/shuttle-dialog";
 import { Account } from "./ui/account";
 import { ACTIVE_PROFILE, SettingsProfile } from "./api/settings-profile";
 import { readMapFile, readMapResponse, remoteMapName } from "./map/import";
@@ -195,6 +196,7 @@ const shell = new Shell(
             return items;
         },
         library: () => void manage(),
+        openShuttle: () => void openShuttle(),
         settings: () => settings.open(),
         shortcuts: () => shortcuts.toggle(),
         about: openAbout,
@@ -212,6 +214,7 @@ controller.handle("file.saveAs", () => void saveAs());
 const start = new StartScreen($("start"), {
     setFork,
     open: () => pickFile(),
+    openShuttle: () => void openShuttle(),
     newMap: () => void newMap(),
     reopen: (m) => void reopen(m),
     manage: () => void manage(),
@@ -643,6 +646,17 @@ async function openUrl(url: string): Promise<void> {
 
 function pickFile(): void {
     fileInput.click();
+}
+
+async function openShuttle(): Promise<void> {
+    const build = forks.find(f => f.id === fork());
+    if (!build) return;
+    const copy = await chooseShuttle(build);
+    if (!copy) return;
+    if (!forks.some(f => f.id === build.id && f.pack === build.pack && f.commit === build.commit)) {
+        return fail(translate("The build changed. Choose the shuttle again."));
+    }
+    await openText({ ...copy, build: build.id, fresh: true });
 }
 
 /** Opens a map kept in the library. */
