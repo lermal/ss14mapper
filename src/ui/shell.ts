@@ -194,7 +194,7 @@ export class Shell {
                 items: () => [
                     cmd(translate("New map…"), "file.new"),
                     cmd(translate("Open file…"), "file.open"),
-                    { label: translate("Open shuttle from build…"), run: hooks.openShuttle },
+                    { label: translate("Open from build"), run: hooks.openShuttle },
                     { label: translate("Open recent"), sub: () => {
                         const list = hooks.recent();
                         return list.length ? list : [{ label: translate("No maps in this browser"), disabled: true }];

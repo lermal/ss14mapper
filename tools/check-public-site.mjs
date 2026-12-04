@@ -1,9 +1,9 @@
 // Verify the deployed files, not just the build output: a missing nested page must fail release checks.
 import assert from "node:assert/strict";
 
-import { siteOrigin } from "./site-origin.mjs";
+import { configuredSiteOrigin, siteOrigin } from "./site-origin.mjs";
 
-const canonicalOrigin = siteOrigin(process.env.MAPPER_SITE_URL || process.argv[2]);
+const canonicalOrigin = siteOrigin(configuredSiteOrigin() || process.argv[2]);
 const origin = siteOrigin(process.argv[2] || canonicalOrigin);
 const routes = ["/", "/ru/", "/guide/", "/guide/ru/"];
 

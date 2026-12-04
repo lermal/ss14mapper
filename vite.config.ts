@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { serveDir } from "./tools/dev-assets.ts";
-import { siteOrigin } from "./tools/site-origin.mjs";
+import { configuredSiteOrigin, siteOrigin } from "./tools/site-origin.mjs";
 import { defineConfig } from "vitest/config";
 
 const corpus = process.env.SS14MAPPER_CORPUS ?? path.resolve(import.meta.dirname, "../ss14mapper-corpus");
@@ -42,7 +42,8 @@ function discovery(): Plugin {
     return {
         name: "mapper-public-metadata",
         configResolved(config) {
-            origin = siteOrigin(process.env.MAPPER_SITE_URL || (config.command === "serve" ? "http://127.0.0.1:8767" : undefined));
+            const configured = configuredSiteOrigin(config.mode, config.envDir);
+            origin = siteOrigin(configured || (config.command === "serve" ? "http://127.0.0.1:8767" : undefined));
         },
         transformIndexHtml: {
             order: "pre",

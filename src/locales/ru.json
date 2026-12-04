@@ -47,7 +47,7 @@
   "Open or create a map, then save it to keep it here.": "Откройте или создайте карту, затем сохраните её. Она появится здесь.",
   "Space Station 14 map editor": "Редактор карт Space Station 14",
   "Choose a build to open a shuttle, edit a YAML file, or create a map.": "Выберите сборку, чтобы открыть шаттл, отредактировать свой YAML-файл или создать карту.",
-  "Open shuttle from build…": "Открыть шаттл из сборки…",
+  "Open from build": "Открыть из сборки",
   "GitHub’s request limit was reached. Try again later.": "Достигнут лимит запросов к GitHub. Попробуйте позже.",
   "This build has no public GitHub revision.": "У сборки нет ссылки на публичную версию в GitHub.",
   "Invalid map directory.": "Некорректный каталог карт.",

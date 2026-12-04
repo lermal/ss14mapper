@@ -47,7 +47,7 @@
   "Open or create a map, then save it to keep it here.": "Open or create a map, then save it to keep it here.",
   "Space Station 14 map editor": "Space Station 14 map editor",
   "Choose a build to open a shuttle, edit a YAML file, or create a map.": "Choose a build to open a shuttle, edit a YAML file, or create a map.",
-  "Open shuttle from build…": "Open shuttle from build…",
+  "Open from build": "Open from build",
   "GitHub’s request limit was reached. Try again later.": "GitHub’s request limit was reached. Try again later.",
   "This build has no public GitHub revision.": "This build has no public GitHub revision.",
   "Invalid map directory.": "Invalid map directory.",
