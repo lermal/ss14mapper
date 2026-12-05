@@ -29,6 +29,7 @@ const KEPT_COMPONENTS: Record<string, ((c: Raw) => Raw) | true> = {
     PipeAppearance: true,
     AtmosPipeColor: true,
     GenericVisualizer: true,
+    ComputerVisuals: true,
     EntityStorageVisuals: true,
     Stack: true,
     StackLayerThreshold: true,

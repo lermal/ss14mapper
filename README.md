@@ -29,11 +29,21 @@ For tests that use real maps, see [the corpus tool](tools/corpus.mjs). Set `SS14
 ## Generate a shuttle with Groq
 
 Sign in, open **New map**, select **Shuttle**, then **Generate a shuttle from a description**.
-Choose a build, describe the compartments from bow to stern and press **Create**.
-The editor assembles an editable hull with doors and basic room equipment. Save or download it
-like any other shuttle. Add power, propulsion and atmosphere for a playable ship.
+Choose a build, describe the hull dimensions in tiles and the relative positions of the
+compartments, then press **Create**. For example, request a 25 × 21 catamaran with a stern
+notch, a port cargo hold, starboard engineering and a bridge joining the hulls at the bow.
+Groq's `openai/gpt-oss-120b` supplies overall dimensions and rectangles for individual
+rooms, passages and engine pads. Their combined footprint defines the hull. Later parts
+can carve a compartment out of an earlier rectangle. The API fits the grid to the requested
+dimensions with a limit of 64 × 64 tiles and eight rooms. The editor places doors in shared walls, checks both
+ends of diagonal hull pieces and keeps the rooms and their equipment accessible from the
+exterior hatch. An invalid layout gets one revision attempt before an error is shown.
+Save or download the draft like any other shuttle. Finish power and atmosphere systems
+and test flight in the game.
 
-The Laravel API handles `POST /shuttles/plan` using `openai/gpt-oss-20b`. Create a project key
+The editor requests `version: 2` at `POST /shuttles/plan`. In the Laravel API,
+`App\Services\ShuttleBlueprint::INSTRUCTIONS` and its JSON schema define the model's task.
+The API still serves the original plan format to older clients. Create a project key
 in the [Groq API keys console](https://console.groq.com/keys) and supply it as `GROQ_API_KEY` in
 the API process environment. Keep the key outside Git and the frontend build. Refresh Laravel's
 configuration cache if enabled. Local development uses the same API connection described below.

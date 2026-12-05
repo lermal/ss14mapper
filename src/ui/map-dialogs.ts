@@ -2,7 +2,7 @@
 // maps kept in this browser).
 import { t as translate } from "../i18n";
 import { api, ApiError } from "../api/client";
-import { isShuttlePlan, shuttleLayout } from "../map/shuttle-layout";
+import { BlueprintError, blueprintLayout } from "../map/shuttle-blueprint";
 import { MAX_FLOOR_SIDE, newMapText, startingFloors, type NewMapKind } from "../map/new-map";
 import type { Pack } from "../pack/loader";
 import { dialog } from "./dialog";
@@ -242,21 +242,44 @@ export function newMapDialog(setup: NewMapSetup): Promise<NewMapResult | null> {
             mapSection.disabled = generateSection.disabled = true;
             status.textContent = translate("Planning the shuttle…");
             try {
-                const plan = await api.client.request<unknown>("POST", "/shuttles/plan", {
-                    body: { prompt: prompt.value.trim() }, signal: request.signal,
-                });
-                if (request.signal.aborted) return false;
-                if (!isShuttlePlan(plan)) throw new Error("invalid_plan");
                 const file = mapFileName(name.value);
-                const text = shuttleLayout(selectedPack, file.replace(/\.ya?ml$/i, ""), plan);
-                result = { file, build: build.value, text };
-                return true;
+                let repair: string | undefined;
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    let plan: unknown;
+                    try {
+                        plan = await api.client.request<unknown>("POST", "/shuttles/plan", {
+                            body: { prompt: prompt.value.trim(), version: 2, repair }, signal: request.signal,
+                        });
+                        if (request.signal.aborted) return false;
+                        const text = blueprintLayout(selectedPack, file.replace(/\.ya?ml$/i, ""), plan);
+                        result = { file, build: build.value, text };
+                        return true;
+                    } catch (e) {
+                        if (request.signal.aborted) return false;
+                        const invalid = e instanceof BlueprintError || (e instanceof ApiError && e.code === "invalid_plan");
+                        if (!invalid || attempt > 0) throw e;
+                        // Older deployments ignore the requested version; retrying the same endpoint cannot upgrade it.
+                        if (plan && typeof plan === "object" && "size" in plan && !("deck" in plan)) {
+                            throw new Error("Blueprint API upgrade required");
+                        }
+                        const hint = e instanceof ApiError ? (e.body as { repair_hint?: unknown } | null)?.repair_hint : undefined;
+                        repair = e instanceof BlueprintError ? e.message + "\nEditor tile grid: " + JSON.stringify(plan).slice(0, 2200)
+                            : typeof hint === "string" ? hint.slice(0, 2800) : "Provide valid rectangle bounds and preserve a connected usable area for each room.";
+                        status.textContent = translate("Revising the deck plan…");
+                    }
+                }
+                return false;
             } catch (e) {
                 if (e instanceof ApiError) {
                     if (e.status === 401) error.textContent = translate("Sign in to generate a shuttle.");
                     else if (e.status === 429) error.textContent = translate("Too many requests. Wait a minute and try again.");
-                    else if (e.code === "unsupported_layout") error.textContent = translate("Describe up to eight compartments in order from bow to stern.");
+                    else if (e.code === "unsupported_layout") error.textContent = translate("Describe a shuttle with up to eight compartments and a footprint of at most 64 × 64 tiles.");
+                    else if (e.code === "invalid_plan") error.textContent = translate("Groq could not produce a valid deck plan. Change the dimensions or room placement and try again.");
                     else error.textContent = translate("Shuttle generation is unavailable on this site.");
+                } else if (e instanceof BlueprintError) {
+                    error.textContent = translate("Groq could not produce a valid deck plan. Change the dimensions or room placement and try again.");
+                } else if (e instanceof Error && e.message === "Blueprint API upgrade required") {
+                    error.textContent = translate("Update the Mapper API to enable geometric shuttle plans.");
                 } else {
                     error.textContent = translate("Could not assemble this layout for the selected build.");
                 }
@@ -310,10 +333,10 @@ export function newMapDialog(setup: NewMapSetup): Promise<NewMapResult | null> {
     const prompt = h("textarea", "md-prompt");
     prompt.rows = 3;
     prompt.maxLength = 1500;
-    prompt.placeholder = translate("Small cargo tug with a bridge at the bow and an airlock behind the hold.");
+    prompt.placeholder = translate("A 19 × 16 twin-hull shuttle. Port cargo hold, starboard engineering, bridge across the bow.");
     const promptField = h("div");
     promptField.append(field(translate("Shuttle description"), prompt),
-        h("p", "md-hint", translate("Groq receives the description. The editor builds a draft with up to eight compartments.")));
+        h("p", "md-hint", translate("Describe the outline, dimensions in tiles and room positions. Groq draws the deck plan. The editor checks doors and passages.")));
     const status = h("p", "md-hint");
     status.setAttribute("role", "status");
     generateSection.append(generateLabel, promptField, status);

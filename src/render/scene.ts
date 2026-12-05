@@ -90,6 +90,12 @@ const HIDDEN_BY_DEFAULT = new Set([
     "enum.DisposalUnitVisualLayers.OverlayEngaged",
 ]);
 const POWER_KEYS = ["enum.PowerDeviceVisuals.Powered", "enum.ComputerVisuals.Powered"];
+const COMPUTER_LAYERS = [
+    ["enum.ComputerVisualLayers.Frame", "stateFrame", "computer"],
+    ["enum.ComputerVisualLayers.Keyboard", "stateKeyboard", "generic_keyboard"],
+    ["enum.ComputerVisualLayers.Screen", "stateScreen", "generic"],
+    ["enum.ComputerVisualLayers.Keys", "stateKeys", "generic_keys"],
+] as const;
 
 // PipeDirection flags (Content.Shared/Atmos/PipeDirection.cs)
 const PN = 1, PS = 2, PW = 4, PE = 8;
@@ -1280,6 +1286,20 @@ export class Scene {
         }
 
         for (const l of layers) if ([...keysOf(l)].some((k) => HIDDEN_BY_DEFAULT.has(k))) l.visible = false;
+
+        // The game assigns console states on startup. Older compact packs retained only
+        // the named layers; the standard computer RSI still contains the base console.
+        const computer = c.ComputerVisuals;
+        if (computer || baseRsi === "Structures/Machines/computers.rsi") {
+            for (const [layer, field, fallback] of COMPUTER_LAYERS) {
+                for (const l of layers) {
+                    if (!keysOf(l).has(layer)) continue;
+                    if (computer) l.state = computer[field];
+                    else if (!l.state && !l.texture) l.state = fallback;
+                    if (field === "stateScreen" && !powered) l.visible = false;
+                }
+            }
+        }
 
         const gv = c.GenericVisualizer?.visuals ?? {};
         if (Object.keys(gv).length) {
