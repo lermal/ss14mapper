@@ -1,8 +1,6 @@
 // Dialogs of the map library and new maps: New map, Save as (a name), and Manage library (open, rename and delete
 // maps kept in this browser).
 import { t as translate } from "../i18n";
-import { api, ApiError } from "../api/client";
-import { isShuttlePlan, shuttleLayout } from "../map/shuttle-layout";
 import { MAX_FLOOR_SIDE, newMapText, startingFloors, type NewMapKind } from "../map/new-map";
 import type { Pack } from "../pack/loader";
 import { dialog } from "./dialog";
@@ -27,7 +25,6 @@ const STYLE = `
 .dlg .md-floor { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--text-2); }
 .dlg .md-floor input { width: auto; margin: 0; }
 .dlg .md-floor-fields.off { opacity: 0.5; }
-.dlg .md-prompt { box-sizing: border-box; width: 100%; padding: 8px; resize: vertical; font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--border); border-radius: var(--radius-s); }
 @media (max-width: 480px) {
   .dlg .md-map-pair { grid-template-columns: minmax(0, 1fr); }
 }
@@ -155,8 +152,8 @@ export function newMapDialog(setup: NewMapSetup): Promise<NewMapResult | null> {
         const def = KINDS.find((d) => d[0] === k)!;
         kindButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === k)));
         if (!named) name.value = def[3];
-        updateMode();
     };
+    setKind("shuttle");
 
     const build = h("select");
     for (const f of setup.forks) build.add(new Option(f.name, f.id));
@@ -220,51 +217,12 @@ export function newMapDialog(setup: NewMapSetup): Promise<NewMapResult | null> {
     void loadTiles();
 
     let result: NewMapResult | null = null;
-    const request = new AbortController();
-    const check = async (): Promise<boolean> => {
+    const check = (): boolean => {
         error.textContent = nameProblem(name.value, setup.taken);
         if (error.textContent) return false;
         if (!pack) {
             error.textContent = loadError || translate("Build is loading");
             return false;
-        }
-        if (kind === "shuttle" && generate.checked) {
-            if (!prompt.value.trim()) {
-                error.textContent = translate("Describe the shuttle you want to generate.");
-                prompt.focus();
-                return false;
-            }
-            if (!api) {
-                error.textContent = translate("Shuttle generation is unavailable on this site.");
-                return false;
-            }
-            const selectedPack = pack;
-            mapSection.disabled = generateSection.disabled = true;
-            status.textContent = translate("Planning the shuttle…");
-            try {
-                const plan = await api.client.request<unknown>("POST", "/shuttles/plan", {
-                    body: { prompt: prompt.value.trim() }, signal: request.signal,
-                });
-                if (request.signal.aborted) return false;
-                if (!isShuttlePlan(plan)) throw new Error("invalid_plan");
-                const file = mapFileName(name.value);
-                const text = shuttleLayout(selectedPack, file.replace(/\.ya?ml$/i, ""), plan);
-                result = { file, build: build.value, text };
-                return true;
-            } catch (e) {
-                if (e instanceof ApiError) {
-                    if (e.status === 401) error.textContent = translate("Sign in to generate a shuttle.");
-                    else if (e.status === 429) error.textContent = translate("Too many requests. Wait a minute and try again.");
-                    else if (e.code === "unsupported_layout") error.textContent = translate("Describe up to eight compartments in order from bow to stern.");
-                    else error.textContent = translate("Shuttle generation is unavailable on this site.");
-                } else {
-                    error.textContent = translate("Could not assemble this layout for the selected build.");
-                }
-                return false;
-            } finally {
-                status.textContent = "";
-                mapSection.disabled = generateSection.disabled = false;
-            }
         }
         let floor: { tile: string; width: number; height: number } | undefined;
         if (floorOn.checked) {
@@ -302,46 +260,16 @@ export function newMapDialog(setup: NewMapSetup): Promise<NewMapResult | null> {
     const floorContent = h("div", "md-content");
     floorContent.append(floorLabel, floorFields);
     floorSection.append(h("legend", "", translate("Starting floor")), floorContent);
-    const generateSection = h("fieldset", "md-section");
-    const generate = h("input");
-    generate.type = "checkbox";
-    const generateLabel = h("label", "md-floor");
-    generateLabel.append(generate, translate("Generate a shuttle from a description"));
-    const prompt = h("textarea", "md-prompt");
-    prompt.rows = 3;
-    prompt.maxLength = 1500;
-    prompt.placeholder = translate("Small cargo tug with a bridge at the bow and an airlock behind the hold.");
-    const promptField = h("div");
-    promptField.append(field(translate("Shuttle description"), prompt),
-        h("p", "md-hint", translate("Groq receives the description. The editor builds a draft with up to eight compartments.")));
-    const status = h("p", "md-hint");
-    status.setAttribute("role", "status");
-    generateSection.append(generateLabel, promptField, status);
-    function updateMode(): void {
-        generateSection.hidden = kind !== "shuttle";
-        const generating = kind === "shuttle" && generate.checked;
-        promptField.hidden = !generating;
-        floorSection.hidden = generating;
-        error.textContent = "";
-    }
-    generate.addEventListener("change", () => {
-        updateMode();
-        if (generate.checked) prompt.focus();
-    });
-    setKind("shuttle");
     return dialog<"create" | null>(
         translate("New map"),
-        [mapSection, generateSection, floorSection, error],
+        [mapSection, floorSection, error],
         [
             { label: translate("Cancel"), value: null, spaceAfter: true },
             { label: translate("Create"), value: "create", kind: "primary" },
         ],
         null,
         { check, width: 520 },
-    ).then((v) => {
-        request.abort();
-        return v === "create" ? result : null;
-    });
+    ).then((v) => (v === "create" ? result : null));
 }
 
 export interface LibraryDialogHooks {
