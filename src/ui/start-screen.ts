@@ -3,6 +3,7 @@
 import { language, languages, t as translate } from "../i18n";
 import { button, h } from "./icons";
 import { formatSize, formatWhen, type LibraryEntry } from "./library";
+import { StartBuildMenu } from "./start-build-menu";
 import type { Fork } from "./shell";
 
 export interface StartHooks {
@@ -15,7 +16,7 @@ export interface StartHooks {
     shortcuts(): void;
     about(): void;
     setLanguage(code: string): Promise<void>;
-    /** Add a build (a link under the build list); absent without accounts. */
+    /** Add a build (the action in the build menu); absent without accounts. */
     addBuild?(): void;
 }
 
@@ -25,12 +26,12 @@ const SHOWN = 10;
 export class StartScreen {
     /** Reserved account slot in the start header. */
     readonly header: HTMLElement;
-    private readonly fork: HTMLSelectElement;
+    private readonly buildMenu: StartBuildMenu;
     private readonly recent: HTMLElement;
     private readonly error: HTMLElement;
     private readonly status: HTMLElement;
     private forks: Fork[] = [];
-    private readonly controls: Array<HTMLButtonElement | HTMLSelectElement>;
+    private readonly controls: HTMLButtonElement[];
 
     constructor(readonly container: HTMLElement, private readonly hooks: StartHooks) {
         container.classList.add("start");
@@ -62,11 +63,7 @@ export class StartScreen {
             control.addEventListener("mouseup", () => control.blur());
             return control;
         };
-        this.fork = container.querySelector<HTMLSelectElement>("#start-build")!;
-        this.fork.addEventListener("change", () => hooks.setFork(this.fork.value));
-        const add = container.querySelector<HTMLButtonElement>(".st-add")!;
-        if (hooks.addBuild) action(".st-add", () => hooks.addBuild?.());
-        else add.style.visibility = "hidden";
+        this.buildMenu = new StartBuildMenu(container.querySelector<HTMLButtonElement>("#start-build")!, hooks.setFork, hooks.addBuild);
         const drop = container.querySelector<HTMLElement>(".st-drop")!;
         const open = action("#start-open", () => hooks.open());
         const shuttle = action("#start-shuttle", hooks.openShuttle);
@@ -79,7 +76,7 @@ export class StartScreen {
         drop.addEventListener("drop", () => drop.classList.remove("over"));
         this.error = container.querySelector<HTMLElement>(".st-error")!;
         this.status = container.querySelector<HTMLElement>("#start-status")!;
-        this.controls = [this.fork, open, shuttle, make];
+        this.controls = [open, shuttle, make];
         for (const control of this.controls) control.disabled = true;
         this.recent = container.querySelector<HTMLElement>(".st-recents")!;
         action("#start-manage", () => hooks.manage());
@@ -89,14 +86,13 @@ export class StartScreen {
 
     setForks(forks: Fork[], current: string, error = ""): void {
         this.forks = forks;
-        this.fork.replaceChildren(...forks.map((f) => new Option(f.name, f.id)));
-        this.fork.value = current;
+        this.buildMenu.setForks(forks, current);
         for (const control of this.controls) control.disabled = forks.length === 0;
         this.status.textContent = forks.length ? translate("Drop a .yml map here") : error || translate("No builds available. Try reloading the page.");
     }
 
     setFork(id: string): void {
-        this.fork.value = id;
+        this.buildMenu.setCurrent(id);
     }
 
     /** Shows why a map did not open (empty clears it). */
@@ -106,6 +102,7 @@ export class StartScreen {
 
     /** Lists the maps of the library, most recently used first. */
     setRecent(list: LibraryEntry[]): void {
+        this.buildMenu.setRecent(list.map(m => m.build));
         this.recent.setAttribute("aria-busy", "false");
         if (!list.length) {
             const empty = h("div", "st-none");

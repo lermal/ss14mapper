@@ -103,7 +103,8 @@
   body .keys-dialog .ks-x { min-width: 44px; }
   body .keys-dialog footer { flex-wrap: wrap; }
   .app input, .app textarea, .app select, .dlg input, .dlg textarea, .dlg select, .keys-dialog input { font-size: 16px !important; }
-  .start .st-build select { font-size: 16px; }
+  .start .st-build .st-build-search { min-height: 44px; font-size: 16px; }
+  .start .st-build-option { min-height: 44px; }
   .start .st-add, .start .st-link { min-height: 44px; }
   body .sb-list { box-sizing: border-box; max-width: calc(100vw - 16px); }
 }

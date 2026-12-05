@@ -39,9 +39,8 @@
             <div class="st-cols">
                 <div class="st-main">
                     <div class="st-build">
-                        <label for="start-build" data-i18n="Build">Build</label>
-                        <select id="start-build" disabled><option data-i18n="Loading editor and builds…">Loading editor and builds…</option></select>
-                        <button class="st-add" disabled data-i18n="Add a build…">Add a build…</button>
+                        <label id="start-build-label" for="start-build" data-i18n="Build">Build</label>
+                        <button id="start-build" type="button" aria-labelledby="start-build-label start-build-value" aria-expanded="false" aria-controls="start-build-menu" disabled><span id="start-build-value" data-i18n="Loading editor and builds…">Loading editor and builds…</span></button>
                     </div>
                     <div class="st-drop">
                         <div class="st-actions">

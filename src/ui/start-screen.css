@@ -14,11 +14,23 @@
 .start .st-intro a:hover { color: var(--text); }
 .start .st-cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 48px; align-items: start; }
 .start .st-main { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
-.start .st-build { display: flex; flex-direction: column; gap: 8px; }
+.start .st-build { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .start .st-build > label { font-size: 14px; font-weight: 600; }
-.start .st-build select { width: 100%; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
-.start .st-add { align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--accent-text); font-size: 13px; }
-.start .st-add:hover { text-decoration: underline; }
+.start #start-build { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; text-align: left; }
+.start #start-build span, .st-build-option span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.start #start-build svg { flex: none; }
+.start #start-build[aria-expanded="true"] svg { transform: rotate(180deg); }
+.start .st-build-menu { position: absolute; z-index: 2; inset: calc(100% + 4px) 0 auto; display: grid; padding: 4px; background: var(--panel); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow); font-size: 14px; }
+.start .st-build-menu [hidden], .start .st-build-menu[hidden] { display: none; }
+.start .st-build-search { box-sizing: border-box; width: calc(100% - 8px); min-height: 40px; margin: 4px; padding-inline: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; }
+.start .st-build-list { max-height: min(260px, 34dvh); overflow-y: auto; overscroll-behavior: contain; }
+.start .st-build-option { position: relative; display: flex; align-items: center; min-height: 36px; padding: 0 8px 0 28px; cursor: pointer; }
+.start .st-build-option svg { position: absolute; left: 7px; color: var(--accent-text); }
+.start .st-build-option:hover, .start .st-build-option.active { background: var(--raised); }
+.start .st-build-option.active { box-shadow: inset 2px 0 var(--accent-text); }
+.start .st-build-group, .start .st-build-empty { margin: 0; padding: 8px; color: var(--muted); font-size: 13px; }
+.start .st-build-more, .start .st-add { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--accent-text); font: inherit; text-align: left; }
+.start .st-build-more:hover, .start .st-add:hover { background: var(--raised); }
 .start .st-drop { display: flex; flex-direction: column; gap: 24px; padding: 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .start .st-drop.over { outline: 2px solid var(--focus); outline-offset: 3px; background: var(--accent-soft); }
 .start .st-actions { display: flex; flex-wrap: wrap; gap: 12px; }

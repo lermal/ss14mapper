@@ -298,7 +298,7 @@ const start = new StartScreen($("start"), {
     shortcuts: () => shortcuts.open(),
     about: openAbout,
     setLanguage,
-    ...(api ? { addBuild: () => void account?.addBuild() } : {}),
+    ...(api ? { addBuild: () => { location.hash = "add-build"; } } : {}),
 });
 
 // ---- account (only with the API; local development has none)
