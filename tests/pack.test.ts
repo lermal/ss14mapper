@@ -589,11 +589,13 @@ describe.each(["upstream", "frontier", "goob"])("pack %s", (fork) => {
     });
 });
 
-it("inherits the space flag of a tile and honors explicit overrides", () => {
+it("inherits tile sprites, variants and space flags and honors explicit overrides", () => {
     write("Resources/Prototypes/test-tile-inheritance.yml", `
 - type: tile
   id: TestSpaceLattice
   isSpace: true
+  variants: 4
+  sprite: /Textures/Tiles/lattice.png
 - type: tile
   id: TestCorner
   parent: TestSpaceLattice
@@ -601,14 +603,15 @@ it("inherits the space flag of a tile and honors explicit overrides", () => {
   id: TestPlatedCorner
   parent: TestCorner
   isSpace: false
+  variants: 1
 - type: tile
   id: TestSolid
   baseTurf: TestCorner
 `);
     const checkout = new Checkout(root);
-    expect(checkout.tileIsSpace("TestCorner")).toBe(true);
-    expect(checkout.tileIsSpace("TestPlatedCorner")).toBe(false);
-    expect(checkout.tileIsSpace("TestSolid")).toBe(false);
+    expect(checkout.tile("TestCorner")).toMatchObject({ isSpace: true, variants: 4, sprite: "/Textures/Tiles/lattice.png" });
+    expect(checkout.tile("TestPlatedCorner")).toMatchObject({ isSpace: false, variants: 1, sprite: "/Textures/Tiles/lattice.png" });
+    expect(checkout.tile("TestSolid")).toEqual({});
 });
 
 describe("container data", () => {

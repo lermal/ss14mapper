@@ -60,7 +60,7 @@ const STYLE = `
 .optionsbar .ob-details { border-top: 1px solid var(--border); background: var(--panel-2); }
 .optionsbar .ob-details .ob-group:first-child { border: 0; padding-inline-start: 0; margin-inline-start: 0; }
 .optionsbar .ob-group.ob-actions { gap: 2px; flex: 0 1 auto; min-width: 0; }
-.optionsbar .ob-selection-count { min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 8px; }
+.optionsbar .ob-selection-count { min-width: 0; max-width: 52ch; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 8px; }
 .optionsbar .ob-material.ob-leading { border: 0; padding-inline-start: 0; margin-inline-start: 0; }
 .optionsbar .ob-material .ob-muted { flex: none; }
 .optionsbar .ob-holding { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }

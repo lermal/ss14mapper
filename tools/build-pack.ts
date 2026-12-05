@@ -151,14 +151,16 @@ async function main(): Promise<void> {
     }
 
     const tiles: Record<string, TileDefinition> = {};
-    for (const [id, t] of [...game.all("tile")].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const tileIds = [...game.all("tile").keys()].sort();
+    const tilePrototypes = tileIds.map(id => [id, game.tile(id)] as const);
+    for (const [id, t] of tilePrototypes) {
         const sprite = typeof t.sprite === "string" ? game.texturePath(t.sprite) : null;
         const variants = tileVariants(t.variants ?? 1);
         if (sprite) plain.set(sprite, Math.max(plain.get(sprite) ?? 1, variants));
         const name = t.name === undefined ? undefined : game.localize(String(t.name));
         tiles[id] = { name: name ?? id, sprite, variants, isSubfloor: truthy(t.isSubfloor ?? false) };
         // ContentTileDefinition.MapAtmosphere: the game treats such tiles (space, lattice) as open space
-        if (game.tileIsSpace(id)) tiles[id].isSpace = true;
+        if (truthy(t.isSpace)) tiles[id].isSpace = true;
         const mass = t.mass !== undefined ? Number(t.mass) : physics.tileMass;
         if (mass !== null && !Number.isNaN(mass)) tiles[id].mass = mass;
     }
@@ -259,7 +261,7 @@ async function main(): Promise<void> {
             if (Object.keys(text).length) fields[id] = text;
         }
         const tileNames: Record<string, string> = {};
-        for (const [id, tile] of game.all("tile")) {
+        for (const [id, tile] of tilePrototypes) {
             const name = typeof tile.name === "string" ? game.localize(tile.name, code) : undefined;
             if (name && name !== tiles[id]?.name) tileNames[id] = name;
         }

@@ -677,7 +677,6 @@ export class EditorController {
     /** The options bar of the active tool. */
     get options(): ToolOptions {
         const s = this.session, editor = this.editor;
-        const sel = editor?.selected;
         return {
             tool: this.tool,
             mirror: this.mirrorMode,
@@ -699,9 +698,25 @@ export class EditorController {
             sample: this.sampleFrom,
             rulerSnap: this.rulerSnap,
             holding: s && this.holding !== null ? entityLabel(s.doc, this.holding, s.pack) : null,
-            selection: sel && !sel.isEmpty ? counted({ entities: sel.entities.size, tiles: sel.tileCount, decals: sel.decalCount }) : null,
+            selection: this.selectionLabel(),
             pasting: !!this.pasting,
         };
+    }
+
+    private selectionLabel(): string | null {
+        const editor = this.editor;
+        if (!editor || editor.selected.isEmpty) return null;
+        const sel = editor.selected;
+        const counts = { entities: sel.entities.size, tiles: sel.tileCount, decals: sel.decalCount };
+        if (!counts.entities && !counts.decals && counts.tiles === 1) {
+            const cell = sel.tileList().next().value;
+            const id = cell && editor.scene.tileAt(cell[0], cell[1], cell[2]);
+            if (id) {
+                const name = editor.pack.tileName(id);
+                return name === id ? id : `${name} · ${id}`;
+            }
+        }
+        return counted(counts);
     }
 
     /** Switches tools; a gesture or a paste in progress is dropped. */

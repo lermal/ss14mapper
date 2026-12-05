@@ -76,8 +76,8 @@
 }
 
 /* The server-rendered workspace keeps its dimensions while scripts and data load. */
-.start .st-account-slot { display: flex; flex: none; width: var(--header-control-width); min-width: 0; justify-content: flex-end; }
-.start .st-account-slot .tb-account { min-width: 0; max-width: 100%; }
+.start .st-account-slot { display: flex; flex: none; width: var(--header-control-width); min-width: 0; }
+.start .st-account-slot .tb-account { width: 100%; min-width: 0; }
 .start .st-account-slot .tb-user { max-width: 100%; min-height: 44px; }
 .start .st-account-slot .tb-user > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .start .st-links { display: flex; flex-wrap: wrap; gap: 4px 24px; }

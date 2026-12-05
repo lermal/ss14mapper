@@ -259,22 +259,22 @@ export class Checkout {
         return this.protos.get(type)?.get(id);
     }
 
-    /** Whether a tile is exposed to the atmosphere, including through a parent tile. */
-    tileIsSpace(id: string): boolean {
+    /** Scalar tile fields used by the pack. The child wins, followed by its parents in order. */
+    tile(id: string): Raw {
+        const fields: Raw = {};
         const seen = new Set<string>();
-        const field = (id: string): unknown => {
-            if (seen.has(id)) return undefined;
+        const visit = (id: string): void => {
+            if (seen.has(id)) return;
             seen.add(id);
             const tile = this.proto("tile", id);
-            if (!tile) return undefined;
-            if (tile.isSpace !== undefined) return tile.isSpace;
-            for (const parent of list(tile.parent)) {
-                const inherited = field(parent);
-                if (inherited !== undefined) return inherited;
+            if (!tile) return;
+            for (const key of ["name", "sprite", "variants", "isSubfloor", "isSpace", "mass"]) {
+                if (fields[key] === undefined && tile[key] !== undefined) fields[key] = tile[key];
             }
-            return undefined;
+            for (const parent of list(tile.parent)) visit(parent);
         };
-        return truthy(field(id));
+        visit(id);
+        return fields;
     }
 
     /**
