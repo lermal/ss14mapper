@@ -38,6 +38,7 @@ import type { MapDocument } from "../map/document";
 import { mapNodeTopology } from "../map/node-networks";
 import type { PrototypeData } from "../pack/format";
 import type { Frame, Pack } from "../pack/loader";
+import type { SubfloorKind } from "../render/scene";
 import type { MapCanvas } from "../render/canvas";
 import { PPM, Scene, type DecalLayer, type SpriteLayer, type TileLayer } from "../render/scene";
 import { splitColor } from "../ui/color";
@@ -934,6 +935,18 @@ export class EditorController {
         }
         else if (l === "parallax") this.el.parallax?.setEnabled(on);
         else this.aids[l] = on;
+        this.refresh();
+    }
+
+    subfloorKindVisible(kind: SubfloorKind): boolean {
+        return !this.el.map.options.hiddenSubfloor.has(kind);
+    }
+
+    setSubfloorKind(kind: SubfloorKind, visible: boolean): void {
+        const hidden = new Set(this.el.map.options.hiddenSubfloor);
+        if (visible) hidden.delete(kind);
+        else hidden.add(kind);
+        this.el.map.setOptions({ hiddenSubfloor: hidden });
         this.refresh();
     }
 

@@ -3,7 +3,7 @@
 // A chunk draws only what the scene's spatial index has in its area, and an edit re-renders only the
 // chunks it touched.
 import type { Pack } from "../pack/loader";
-import { PPM, Scene, type Rect, type SpriteLayer } from "./scene";
+import { PPM, Scene, type Rect, type SpriteLayer, type SubfloorKind } from "./scene";
 import { PARALLAX_ANCHOR } from "./parallax";
 
 const CHUNK = 32; // tiles per cached chunk, rendered at 1:1
@@ -22,6 +22,7 @@ export interface View {
 export interface CanvasOptions {
     powered: boolean;
     subfloor: boolean;
+    hiddenSubfloor: ReadonlySet<SubfloorKind>;
     /** Spawn points, spawners and other markers. */
     markers: boolean;
     tiles: boolean;
@@ -32,7 +33,10 @@ export interface CanvasOptions {
 /** Whether a sprite layer is drawn with these options (power state, under-floor layers). */
 export function layerVisible(s: SpriteLayer, o: CanvasOptions): boolean {
     if (s.power && (s.power === 1) !== o.powered) return false;
-    if (s.subfloor) return o.subfloor;
+    if (s.subfloor) {
+        const kind = s.kind === "other" || s.kind === "marker" ? "subfloor" : s.kind;
+        return o.subfloor && !o.hiddenSubfloor.has(kind);
+    }
     if (s.kind === "marker") return o.markers;
     return o.objects;
 }
@@ -84,7 +88,7 @@ export class MapCanvas {
     private probe: CanvasRenderingContext2D | null = null;
     /** Time of the last paint and the chunks it had to render. */
     readonly stats = { paintMs: 0, chunksRendered: 0, areasRepainted: 0 };
-    options: CanvasOptions = { powered: true, subfloor: false, markers: true, tiles: true, decals: true, objects: true };
+    options: CanvasOptions = { powered: true, subfloor: false, hiddenSubfloor: new Set(), markers: true, tiles: true, decals: true, objects: true };
     view: View = { x: 0, y: 0, scale: 1 };
     /** Drawn on the overlay canvas, which lies over the map; redrawing it never touches the cached chunks. */
     overlay: Overlay | null = null;

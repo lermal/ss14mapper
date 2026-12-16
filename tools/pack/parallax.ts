@@ -8,7 +8,8 @@ import yaml from "js-yaml";
 import { confinedFile } from "../confined-path";
 import type { ParallaxData, ParallaxLayer, ParallaxPrototype, ParallaxTexture } from "../../src/pack/format";
 import { layerOrigin, layerSize, PIXELS_PER_METER } from "../../src/render/parallax-math";
-import { TYPE_FIELD, truthy, type Checkout, type Raw } from "./game";
+import { fallbackId, layerTexture, parallaxLayer } from "./parallax-layer";
+import { truthy, type Checkout, type Raw } from "./game";
 import { generateParallax } from "./parallax-gen";
 import { hashName } from "./textures";
 
@@ -23,24 +24,6 @@ interface Image {
     height: number;
     data: Uint8Array;
     file: string;
-}
-
-function vec(v: unknown, def: [number, number]): [number, number] {
-    if (v === undefined || v === null || v === "") return def;
-    if (typeof v === "number") return [v, v];
-    const parts = String(v).split(",").map((s) => Number(s.trim()));
-    if (parts.length !== 2 || parts.some((n) => Number.isNaN(n))) return def;
-    return [parts[0]!, parts[1]!];
-}
-
-/** The id of the parallax maps without a `Parallax` component get (`ParallaxSystem.Fallback`). */
-function fallbackId(game: Checkout): string {
-    for (const { file, text } of game.csharp()) {
-        if (!file.endsWith(`${path.sep}ParallaxSystem.cs`)) continue;
-        const m = /ProtoId<ParallaxPrototype>\s+Fallback\s*=\s*"([^"]+)"/.exec(text) ?? /\bFallback\s*=\s*"([^"]+)"/.exec(text);
-        if (m) return m[1]!;
-    }
-    return "Default";
 }
 
 /** Whether a texture is sampled with filtering (`sample: { filter: true }` in `<texture>.yml`). */
@@ -131,31 +114,14 @@ export class ParallaxPacker {
 
     /** A layer as written, with the client's defaults; its image is made when `withImage`. */
     private async layer(raw: Raw, withImage: boolean, where: string): Promise<{ layer: ParallaxLayer; image: Image | null } | null> {
-        const t = raw.texture as Raw | undefined;
-        let texture: ParallaxTexture;
-        if (t && t[TYPE_FIELD] === "ImageParallaxTextureSource" && typeof t.path === "string") texture = { kind: "image", path: t.path };
-        else if (t && t[TYPE_FIELD] === "GeneratedParallaxTextureSource") {
-            texture = { kind: "generated", id: t.id === undefined || t.id === null ? "other" : String(t.id), configPath: String(t.configPath ?? "/parallax_config.toml") };
-        } else {
+        const texture = layerTexture(raw);
+        if (!texture) {
             this.problems.push(`${where}: unknown parallax texture source`);
             return null;
         }
         // low-quality generated layers are not made: the editor draws the high-quality ones, as the game by default
         const image = withImage || texture.kind === "image" ? await this.image(texture) : null;
-        const shader = raw.shader === undefined ? "unshaded" : raw.shader === null ? null : String(raw.shader);
-        const layer: ParallaxLayer = {
-            texture,
-            file: image?.file ?? null,
-            size: image ? [image.width, image.height] : texture.kind === "generated" ? [...GENERATED_SIZE] : [0, 0],
-            scale: vec(raw.scale, [1, 1]),
-            tiled: raw.tiled === undefined ? true : truthy(raw.tiled),
-            slowness: raw.slowness === undefined ? 0.5 : Number(raw.slowness),
-            scrolling: vec(raw.scrolling, [0, 0]),
-            worldHomePosition: vec(raw.worldHomePosition, [0, 0]),
-            worldAdjustPosition: vec(raw.worldAdjustPosition, [0, 0]),
-            controlHomePosition: vec(raw.controlHomePosition, [0, 0]),
-            shader: shader === "" ? null : shader,
-        };
+        const layer = parallaxLayer(raw, texture, image?.file ?? null, image ? [image.width, image.height] : texture.kind === "generated" ? [...GENERATED_SIZE] : [0, 0]);
         if (texture.kind === "image" && filtered(confinedFile(this.game.resources, texture.path.replace(/^\/+/, "") + ".yml"))) layer.filter = true;
         return { layer, image };
     }

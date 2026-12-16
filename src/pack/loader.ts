@@ -23,14 +23,18 @@ export class Pack {
         readonly prototypes: PrototypeIndex,
         readonly textures: TextureIndex,
         private readonly read: (name: string) => Promise<unknown>,
+        private readonly readImage?: (name: string) => Promise<ImageBitmap>,
+        private readonly readPage?: (name: string) => Promise<ImageBitmap>,
     ) {}
 
-    /**
-     * A pack whose files were read elsewhere (tests, tools); texture pages cannot be loaded from it. `read` gives the
-     * files loaded on demand (component schemas, full prototype data); without it they are unavailable.
-     */
-    static fromData(manifest: PackManifest, prototypes: PrototypeIndex, textures: TextureIndex, read?: (name: string) => Promise<unknown>): Pack {
-        return new Pack("", manifest, prototypes, textures, read ?? (() => Promise.reject(new Error("not available"))));
+    /** A pack supplied by a local folder, tests or tools. Assets are read on demand. */
+    static fromData(
+        manifest: PackManifest, prototypes: PrototypeIndex, textures: TextureIndex,
+        read?: (name: string) => Promise<unknown>,
+        readPage?: (name: string) => Promise<ImageBitmap>,
+        readImage?: (name: string) => Promise<ImageBitmap>,
+    ): Pack {
+        return new Pack("", manifest, prototypes, textures, read ?? (() => Promise.reject(new Error("not available"))), readImage, readPage);
     }
 
     static async load(base: string): Promise<Pack> {
@@ -151,7 +155,7 @@ export class Pack {
     image(name: string): Promise<ImageBitmap> {
         let p = this.images.get(name);
         if (!p) {
-            p = fetch(this.url(name))
+            p = this.readImage ? this.readImage(name) : fetch(this.url(name))
                 .then((r) => {
                     if (!r.ok) throw new Error(`${name}: ${r.status}`);
                     return r.blob();
@@ -172,7 +176,7 @@ export class Pack {
         let p = this.pages.get(index);
         if (!p) {
             const name = this.textures.pages[index];
-            p = fetch(this.base + name)
+            p = this.readPage ? this.readPage(name!) : fetch(this.base + name)
                 .then((r) => {
                     if (!r.ok) throw new Error(`${name}: ${r.status}`);
                     return r.blob();

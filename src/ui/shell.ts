@@ -8,6 +8,7 @@ import { MenuBar, popupMenu, type MenuItem, type MenuDef } from "./menus";
 import { creditLink } from "./credit";
 import { button, h, icon, ICON } from "./icons";
 import { MARQUEE_SHAPES, OptionsBar, SHAPE_KINDS, TOOLS } from "./options-bar";
+import type { SubfloorKind } from "../render/scene";
 import type { NetworkFilter } from "../editor/node-overlay";
 
 export interface Fork {
@@ -18,9 +19,11 @@ export interface Fork {
     commit?: string;
     /** URL of the pack's directory, ending with a slash. */
     pack: string;
+    localMaps?: Map<string, File>;
 }
 
 export interface ShellHooks {
+    localBuild(): void;
     setFork(id: string): void;
     /** Maps of the library for File > Open recent, newest first. */
     recent(): MenuItem[];
@@ -50,6 +53,17 @@ const LAYER_DEFS: ReadonlyArray<[Layer, string, string]> = [
     ["nodes", translate("Node networks"), "view.nodes"],
     ["decals", translate("Decals"), "view.decals"],
     ["parallax", translate("Parallax"), "view.parallax"],
+];
+
+const SUBFLOOR_TYPES: ReadonlyArray<[SubfloorKind, string]> = [
+    ["lv", translate("LV cables")],
+    ["mv", translate("MV cables")],
+    ["hv", translate("HV cables")],
+    ["ex", translate("Detonation cords")],
+    ["cable", translate("Other cables")],
+    ["pipe", translate("Gas pipes")],
+    ["disposal", translate("Disposal pipes")],
+    ["subfloor", translate("Other underfloor objects")],
 ];
 
 const STYLE = `
@@ -86,8 +100,9 @@ const STYLE = `
 .properties > * { flex: none; }
 .properties > #inspector { flex: 1; min-height: 0; }
 .map-controls { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-.map-controls .mc-layers { width: 236px; padding: 8px; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow); }
+.map-controls .mc-layers { overflow-y: auto; max-height: min(65dvh, 640px); width: 236px; padding: 8px; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow); }
 .map-controls .mc-layers label { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px; border-radius: var(--radius-s); cursor: pointer; }
+.map-controls .mc-subfloor { margin-inline-start: 12px; padding-inline-start: 8px; border-inline-start: 1px solid var(--border); }
 .map-controls .mc-layers label:hover { background: var(--raised); }
 .map-controls .mc-layers .mc-key { margin-left: auto; color: var(--muted); font-size: 11px; }
 .map-controls .mc-bar { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
@@ -164,6 +179,8 @@ export class Shell {
     private readonly networkFilter: HTMLSelectElement;
     private readonly networkStatus: HTMLElement;
     private readonly layerBoxes = new Map<Layer, HTMLInputElement>();
+    private readonly subfloorGroup = h("div", "mc-subfloor");
+    private readonly subfloorBoxes = new Map<SubfloorKind, HTMLInputElement>();
     private readonly layerKeys = new Map<Layer, HTMLElement>();
     private missing: string[] = [];
     private missingList: HTMLElement | null = null;
@@ -206,6 +223,7 @@ export class Shell {
                     "-",
                     { label: translate("Manage library…"), run: () => hooks.library() },
                     { label: translate("Change build"), disabled: !c.status.open, sub: () => this.forks.map((f) => ({ label: f.name, checked: f.id === this.forkSelect.value, run: () => this.chooseFork(f.id) })) },
+                    { label: translate("Open local build folder…"), run: hooks.localBuild },
                     ...(hooks.addBuild ? [{ label: translate("Add a build…"), run: () => hooks.addBuild?.() }] : []),
                 ],
             },
@@ -255,7 +273,13 @@ export class Shell {
                 items: () => [
                     { label: translate("Panels"), sub: () => hooks.panels() },
                     "-",
-                    ...LAYER_DEFS.map(([l, label, id]): MenuItem => ({ label, keys: keys(id), checked: c.layer(l), run: () => c.setLayer(l, !c.layer(l)) })),
+                    ...LAYER_DEFS.flatMap(([l, label, id]): MenuItem[] => {
+                        const toggle = { label, keys: keys(id), checked: c.layer(l), run: () => c.setLayer(l, !c.layer(l)) };
+                        if (l !== "subfloor") return [toggle];
+                        return [toggle, { label: translate("Underfloor objects"), disabled: !c.layer(l),
+                            sub: () => SUBFLOOR_TYPES.map(([kind, label]) => ({ label, checked: c.subfloorKindVisible(kind),
+                                run: () => c.setSubfloorKind(kind, !c.subfloorKindVisible(kind)) })) }];
+                    }),
                     { label: translate("Animate parallax"), checked: c.parallaxAnimated, run: () => c.setParallaxAnimated(!c.parallaxAnimated) },
                     "-",
                     cmd(translate("Fit map"), "view.fit", !c.status.open),
@@ -368,6 +392,18 @@ export class Shell {
             this.layerBoxes.set(l, box);
             this.layerKeys.set(l, key);
             this.layersPanel.append(row);
+            if (l === "subfloor") this.layersPanel.append(this.subfloorGroup);
+        }
+        this.subfloorGroup.setAttribute("role", "group");
+        this.subfloorGroup.setAttribute("aria-label", translate("Underfloor objects"));
+        for (const [kind, label] of SUBFLOOR_TYPES) {
+            const row = h("label");
+            const box = h("input");
+            box.type = "checkbox";
+            box.addEventListener("change", () => c.setSubfloorKind(kind, box.checked));
+            row.append(box, label);
+            this.subfloorBoxes.set(kind, box);
+            this.subfloorGroup.append(row);
         }
         this.networkPanel = h("div", "mc-networks");
         this.networkPanel.hidden = true;
@@ -421,7 +457,6 @@ export class Shell {
     }
 
     private chooseFork(id: string): void {
-        this.forkSelect.value = id;
         this.hooks.setFork(id);
     }
 
@@ -562,6 +597,12 @@ export class Shell {
             this.networkStatus.textContent = networkStatus;
             this.networkStatus.hidden = !networkStatus;
         }
-        if (!this.layersPanel.hidden) for (const l of LAYERS) this.layerBoxes.get(l)!.checked = c.layer(l);
+        if (!this.layersPanel.hidden) {
+            for (const l of LAYERS) this.layerBoxes.get(l)!.checked = c.layer(l);
+            this.subfloorGroup.hidden = !c.layer("subfloor");
+            if (!this.subfloorGroup.hidden) {
+                for (const [kind, box] of this.subfloorBoxes) box.checked = c.subfloorKindVisible(kind);
+            }
+        }
     }
 }

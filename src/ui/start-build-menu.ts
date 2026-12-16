@@ -18,7 +18,7 @@ export class StartBuildMenu {
     private limit = PAGE_SIZE;
     private rows: HTMLElement[] = [];
 
-    constructor(private readonly trigger: HTMLButtonElement, private readonly choose: (id: string) => void, private readonly add?: () => void) {
+    constructor(private readonly trigger: HTMLButtonElement, private readonly choose: (id: string) => void, local: () => void, private readonly add?: () => void) {
         this.label = trigger.querySelector("span")!;
         trigger.append(icon(ICON.chevronDown, 14));
         this.panel.id = "start-build-menu";
@@ -43,6 +43,10 @@ export class StartBuildMenu {
             this.highlight(next);
         };
         this.panel.append(this.search, this.list, this.empty, this.more);
+        const folder = h("button", "st-add", t("Open local build folder…"));
+        folder.type = "button";
+        folder.onclick = () => { this.close(true); local(); };
+        this.panel.append(folder);
         if (add) {
             const action = h("button", "st-add", t("Add build"));
             action.type = "button";
@@ -83,7 +87,7 @@ export class StartBuildMenu {
 
     setForks(forks: Fork[], current: string): void {
         this.forks = [...forks].sort((a, b) => a.name.localeCompare(b.name, language()));
-        this.trigger.disabled = !forks.length && !this.add;
+        this.trigger.disabled = false;
         this.setCurrent(current);
     }
 

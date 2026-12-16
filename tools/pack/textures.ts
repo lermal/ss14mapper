@@ -8,16 +8,13 @@ import type { FrameRef, RsiEntry, TextureIndex } from "../../src/pack/format";
 import { walk } from "./game";
 import { confinedFile } from "../confined-path";
 
+import { tileVariants } from "./tile-variants";
+export { tileVariants };
+
 const PAGE_WIDTH = 2048;
 const MAX_PAGE_HEIGHT = 2048;
 const MAX_PACK_FRAMES = 500_000;
 
-/** Tile variants are indexed by an unsigned byte in a map. */
-export function tileVariants(value: unknown): number {
-    const n = typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
-    if (!Number.isInteger(n) || n < 1 || n > 256) throw new Error("Tile variants must be an integer between 1 and 256");
-    return n;
-}
 /** Transparent-free border around every frame, filled with the frame's edge pixels (no seams when scaled). */
 const PAD = 2;
 

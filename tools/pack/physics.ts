@@ -3,11 +3,8 @@
 // A grid's body has one fixture per rectangle of its tiles, all with the density
 // SharedShuttleSystem.TileDensityMultiplier; an entity's body mass is the sum of its fixtures' area × density
 // (SharedPhysicsSystem.ResetMassData), 1 when that is 0.
-import fs from "node:fs";
-import { confinedFile } from "../confined-path";
-import path from "node:path";
-import type { Checkout, Raw } from "./game";
-import { TYPE_FIELD } from "./game";
+import type { GameCheckout, Raw } from "./checkout";
+import { TYPE_FIELD } from "./checkout";
 
 export interface BodyMass {
     mass: number;
@@ -79,7 +76,7 @@ const list = (v: unknown): string[] => (v === undefined || v === null ? [] : Arr
  * prototype that declares Fixtures keeps only its own fixtures (none without the field); one that does not
  * declares it takes the component of its first parent that has one. Undefined without a Fixtures component.
  */
-export function prototypeFixtures(game: Checkout, id: string, seen = new Set<string>()): unknown {
+export function prototypeFixtures(game: GameCheckout, id: string, seen = new Set<string>()): unknown {
     if (seen.has(id)) return undefined;
     seen.add(id);
     const p = game.proto("entity", id);
@@ -94,7 +91,7 @@ export function prototypeFixtures(game: Checkout, id: string, seen = new Set<str
 }
 
 /** Body mass of a prototype with Physics, or null for entities without a body. */
-export function bodyMass(game: Checkout, id: string): BodyMass | null {
+export function bodyMass(game: GameCheckout, id: string): BodyMass | null {
     if (!game.entity(id).components.Physics) return null;
     const fixtures = prototypeFixtures(game, id);
     const entries = Array.isArray(fixtures) ? fixtures : fixtures && typeof fixtures === "object" ? Object.values(fixtures) : [];
@@ -138,11 +135,11 @@ export interface GridPhysics {
     tileMass: number | null;
 }
 
-export function gridPhysics(game: Checkout): GridPhysics {
+export function gridPhysics(game: GameCheckout): GridPhysics {
     const sources = game.csharp();
     const find = (file: string) => {
-        const p = confinedFile(game.root, file);
-        return p ? fs.readFileSync(p, "utf8") : (sources.find((s) => s.file.endsWith(path.basename(file)))?.text ?? null);
+        const p = game.files.file(game.root, file);
+        return p ? game.files.read(p) : (sources.find((s) => s.file.endsWith(file.split("/").at(-1)!))?.text ?? null);
     };
     const shuttle = find("Content.Shared/Shuttles/Systems/SharedShuttleSystem.cs");
     const tile = find("Content.Shared/Maps/ContentTileDefinition.cs");
