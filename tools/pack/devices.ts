@@ -1,9 +1,8 @@
 // Device linking data read from a checkout: port prototypes, the ports each entity ends up with (the
 // prototype's DeviceLinkSource/DeviceLinkSink plus those game systems add in C# when a component starts) and
 // how the fork saves links and device lists. The C# sources are only read as text.
-import path from "node:path";
 import type { DeviceStorage, PortDefinition } from "../../src/pack/format";
-import type { Checkout, Raw, ResolvedEntity } from "./game";
+import type { GameCheckout, Raw, ResolvedEntity } from "./checkout";
 
 /** Ports added by C# code to every entity with `component`, unless `when` rules it out. */
 interface CodePorts {
@@ -65,7 +64,7 @@ export class DeviceData {
     private readonly code: CodePorts[] = [];
     readonly storage: DeviceStorage;
 
-    constructor(private readonly game: Checkout) {
+    constructor(private readonly game: GameCheckout) {
         const sources = game.csharp();
         for (const { text } of sources) {
             for (const m of text.matchAll(/\bclass\s+(\w+Component)\b/g)) {
@@ -75,7 +74,7 @@ export class DeviceData {
         }
         for (const { file, text } of sources) {
             if (!/Ensure(Source|Sink)Ports?\s*\(/.test(text) || /void\s+Ensure(Source|Sink)Ports?\s*\(/.test(text)) continue;
-            this.readCalls(path.relative(game.root, file), text);
+            this.readCalls(game.files.relative(game.root, file), text);
         }
         this.storage = this.readStorage(sources);
     }

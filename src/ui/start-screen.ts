@@ -7,6 +7,7 @@ import { StartBuildMenu } from "./start-build-menu";
 import type { Fork } from "./shell";
 
 export interface StartHooks {
+    localBuild(): void;
     setFork(id: string): void;
     open(): void;
     openShuttle(): void;
@@ -63,7 +64,7 @@ export class StartScreen {
             control.addEventListener("mouseup", () => control.blur());
             return control;
         };
-        this.buildMenu = new StartBuildMenu(container.querySelector<HTMLButtonElement>("#start-build")!, hooks.setFork, hooks.addBuild);
+        this.buildMenu = new StartBuildMenu(container.querySelector<HTMLButtonElement>("#start-build")!, hooks.setFork, hooks.localBuild, hooks.addBuild);
         const drop = container.querySelector<HTMLElement>(".st-drop")!;
         const open = action("#start-open", () => hooks.open());
         const shuttle = action("#start-shuttle", hooks.openShuttle);

@@ -9,6 +9,7 @@ import { DEFAULT_PREFS, loadPrefs, savePrefs } from "../src/editor/prefs";
 import { quarterTurn, snapsToTile, tileCenter, toPixel } from "../src/editor/snap";
 import { decalCorner, Editor } from "../src/editor/tools";
 import { MapDocument } from "../src/map/document";
+import { layerVisible, type CanvasOptions } from "../src/render/canvas";
 import { Scene, SpatialIndex, type SpriteLayer } from "../src/render/scene";
 // @ts-expect-error plain JS helper shared with the command line
 import { corpusRoot } from "../tools/corpus.mjs";
@@ -32,6 +33,24 @@ function fakeScene(layers: SpriteLayer[]): Scene {
     for (const l of layers) sprites.add(l);
     return { sprites, frames: [[0, 0, 0, 32, 32], [0, 0, 0, 64, 16]] } as unknown as Scene;
 }
+
+describe("underfloor visibility", () => {
+    it("filters covered sprites and hit tests, leaving exposed layers visible", () => {
+        const options: CanvasOptions = { subfloor: true, hiddenSubfloor: new Set(["disposal", "lv"]),
+            powered: true, markers: true, tiles: true, decals: true, objects: true };
+        const lv = layer({ uid: 3, kind: "lv", subfloor: true, order: 2 });
+        const pipe = layer({ uid: 2, kind: "pipe", subfloor: true, order: 1 });
+        const visible = (s: SpriteLayer) => layerVisible(s, options);
+        expect(entityAt(fakeScene([pipe, lv]), 0, 0, visible)).toBe(pipe.uid);
+        expect(visible(layer({ kind: "disposal", subfloor: true }))).toBe(false);
+        expect(visible(layer({ kind: "disposal", subfloor: false }))).toBe(true);
+        options.subfloor = false;
+        expect(visible(pipe)).toBe(false);
+        options.subfloor = true;
+        expect(visible(pipe)).toBe(true);
+        expect(visible(lv)).toBe(false);
+    });
+});
 
 describe("snapping", () => {
     it("snaps grid placement modes to tile centres and leaves free ones", () => {

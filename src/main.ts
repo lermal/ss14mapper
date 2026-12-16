@@ -9,6 +9,7 @@ import { SettingsWindow } from "./editor/settings";
 import { i18n, language, languageUrl, t as translate } from "./i18n";
 import { MapDocument } from "./map/document";
 import { mapEntity, mapParallax, ownParallax, setMapParallax } from "./map/map-props";
+import { isLocalBuild, pickFolder, readLocalFolder } from "./pack/local";
 import { loadForks } from "./pack/forks";
 import { Pack, indexOf, loadBuildIndex } from "./pack/loader";
 import { pickBuild } from "./pack/pick";
@@ -187,6 +188,7 @@ const shell = new Shell(
     keymap,
     {
         setFork,
+        localBuild: () => void selectLocalBuild(),
         panels: () => panels.items(),
         recent: (): MenuItem[] => {
             const items: MenuItem[] = entries.slice(0, RECENT_MENU).map((m) => ({
@@ -289,6 +291,7 @@ controller.handle("file.save", () => void save());
 controller.handle("file.saveAs", () => void saveAs());
 
 const start = new StartScreen($("start"), {
+    localBuild: () => void selectLocalBuild(),
     setFork,
     open: () => pickFile(),
     openShuttle: () => void openShuttle(),
@@ -392,6 +395,51 @@ const loadPack = (id: string) => {
     }
     return p;
 };
+
+async function selectLocalBuild(expected?: string, allowChange = false): Promise<string | null> {
+    if (shared && !expected) {
+        showToast(translate("Keep a local copy to change the build."));
+        return null;
+    }
+    const selected = await pickFolder();
+    if (!selected.length) return null;
+    await loadingScreen.show(translate("Local build"), translate("Reading build resources…"));
+    try {
+        const { fork: local, pack } = await readLocalFolder(selected);
+        if (expected && local.id !== expected) {
+            if (!allowChange) throw new Error(translate("This folder contains a different version of the build."));
+            loadingScreen.hide();
+            const use = await dialog(translate("Change build?"), [translate("Open the saved map with this version of the build?")], [
+                { label: translate("Cancel"), value: false },
+                { label: translate("Change build"), value: true, kind: "primary" },
+            ], false);
+            if (!use) return null;
+        }
+        const previous = fork();
+        forks = [...forks.filter(f => f.id !== local.id), local];
+        packs.set(local.id, Promise.resolve(pack));
+        shell.setForks(forks, previous);
+        start.setForks(forks, previous);
+        start.setRecent(entries);
+        start.setError("");
+        loadingScreen.hide();
+        if (!expected) await setFork(local.id);
+        return local.id;
+    } catch (error) {
+        fail((error as Error).message);
+        return null;
+    } finally { loadingScreen.hide(); }
+}
+
+async function ensureLocalBuild(id: string, allowChange = false): Promise<string | null> {
+    if (!isLocalBuild(id) || packs.has(id)) return id;
+    loadingScreen.hide();
+    const choose = await dialog(translate("Local build"), [translate("Choose the same build folder to open this map.")], [
+        { label: translate("Cancel"), value: false },
+        { label: translate("Open local build folder…"), value: true, kind: "primary" },
+    ], false);
+    return choose ? selectLocalBuild(id, allowChange) : null;
+}
 
 /** Reads the library's list again (after a change, or when another tab may have changed it). */
 async function refreshLibrary(): Promise<void> {
@@ -513,7 +561,7 @@ async function betterBuild(doc: MapDocument): Promise<{ id: string; missing: num
             const proto = doc.proto(uid);
             if (proto) used.push(proto);
         }
-        return await pickBuild(used, forks.map((f) => f.id), fork(), buildIndex);
+        return await pickBuild(used, forks.filter(f => !f.localMaps).map((f) => f.id), fork(), buildIndex);
     } catch {
         return null;
     }
@@ -669,6 +717,8 @@ interface Opened {
 }
 
 async function openText(o: Opened): Promise<void> {
+    const build = o.build && await ensureLocalBuild(o.build, !!o.id);
+    if (o.build && !build) return loadingScreen.hide();
     // the question about unsaved edits must not sit under the loading screen
     if (current && controller.modified) loadingScreen.hide();
     if (!(await leaveCurrent())) return loadingScreen.hide();
@@ -679,10 +729,11 @@ async function openText(o: Opened): Promise<void> {
     } catch (e) {
         return fail(`${o.name}: ${(e as Error).message}`);
     }
-    useFork(o.build);
+    useFork(build ?? undefined);
+    if (o.id && build && build !== o.build) await library.update(o.id, { build });
     // a file of no known build is shown with the build that covers its prototypes best
     let suggested: Awaited<ReturnType<typeof betterBuild>> = null;
-    if (!o.build && !o.id && !o.fresh && forks.length > 1) {
+    if (!o.build && !o.id && !o.fresh && !isLocalBuild(fork()) && forks.length > 1) {
         await loadingScreen.step(translate("Choosing build"));
         suggested = await betterBuild(doc);
         if (suggested) useFork(suggested.id);
@@ -810,7 +861,7 @@ async function refreshForks(): Promise<void> {
         const old = forks.find((o) => o.id === f.id);
         if (old && old.pack !== f.pack) packs.delete(f.id);
     }
-    const kept = current && !fresh.some((f) => f.id === selected) ? forks.filter((f) => f.id === selected) : [];
+    const kept = forks.filter(f => f.localMaps || (current && f.id === selected && !fresh.some(entry => entry.id === selected)));
     forks = [...fresh, ...kept];
     const pick = forks.some((f) => f.id === selected) ? selected : forks[0]?.id ?? "";
     shell.setForks(forks, pick);
@@ -861,6 +912,12 @@ if (location.hash.startsWith("#room=")) {
         try {
             await loadingScreen.show(translate("Shared editing"), translate("Joining session…"));
             const joined = await roomRequest<Joined>("join", {}, invitation);
+            if (!(await ensureLocalBuild(joined.build))) {
+                const url = new URL(location.href);
+                url.hash = "";
+                history.replaceState(null, "", url);
+                break;
+            }
             if (!forks.some(f => f.id === joined.build)) throw new Error("build");
             useFork(joined.build);
             current = { name: joined.name, doc: new MapDocument(joined.text), id: null };

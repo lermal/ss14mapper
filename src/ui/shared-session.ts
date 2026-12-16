@@ -1,3 +1,4 @@
+import { isLocalBuild } from "../pack/local";
 import { t } from "../i18n";
 import { RoomError, type SharedSession } from "../collab/client";
 import type { Peer } from "../collab/protocol";
@@ -119,7 +120,10 @@ export class SessionPanel {
         this.trigger.title = t("Shared editing") + (status ? " · " + status : "");
         this.trigger.setAttribute("aria-label", caption + ". " + this.trigger.title);
         this.trigger.classList.toggle("shared-warning", !!s && (!s.online || !!pending));
-        setText(this.intro, s ? t("Signed-in users can join with this link.") : t("Invite people to edit this map together."));
+        const inviteText = s && isLocalBuild(s.join.build)
+            ? t("Friends need to sign in and choose their own copy of this build.")
+            : t("Signed-in users can join with this link.");
+        setText(this.intro, s ? inviteText : t("Invite people to edit this map together."));
         setText(this.state, this.busy ? t("Starting session…") : status);
         this.start.hidden = !!s; this.start.disabled = this.busy;
         this.invitation.hidden = this.copy.hidden = this.list.hidden = this.heading.hidden = !s;

@@ -9,6 +9,9 @@ import type { Frame, Pack } from "../pack/loader";
 
 export const PPM = 32;
 
+export type SubfloorKind = "lv" | "mv" | "hv" | "ex" | "cable" | "pipe" | "disposal" | "subfloor";
+type SpriteKind = SubfloorKind | "other" | "marker";
+
 /** One sprite layer of an entity. */
 export interface SpriteLayer {
     x: number;
@@ -19,7 +22,7 @@ export interface SpriteLayer {
     depth: number;
     /** Hidden under a floor tile (shown with "under floor"). */
     subfloor: boolean;
-    kind: string;
+    kind: SpriteKind;
     uid: number;
     /** Entity draw order. */
     order: number;
@@ -456,7 +459,7 @@ interface Info {
 }
 
 type Xf = [number, number, number, number | null];
-type LayerRow = [number, number, number, number, number[] | null, number, number, string, number, [number, number] | null];
+type LayerRow = [number, number, number, number, number[] | null, number, number, SpriteKind, number, [number, number] | null];
 
 // Direction of a neighbour offset as in Robust's Direction enum (S=0, SE, E, NE, N, NW, W, SW=7)
 const DIRECTION_OF: Record<string, number> = { "0,-1": 0, "1,-1": 1, "1,0": 2, "1,1": 3, "0,1": 4, "-1,1": 5, "-1,0": 6, "-1,-1": 7 };
@@ -1457,8 +1460,8 @@ export class Scene {
         const sub = c.SubFloorHide;
         const covered = !!sub && anchored && g !== null && !this.isSubfloor(g, tx, ty);
         const visibleKeys = new Set<string>(sub?.visibleLayers ?? []);
-        let kind = "other";
-        if (cv) kind = ({ hvcable_: "hv", mvcable_: "mv", lvcable_: "lv" } as Record<string, string>)[cv.statePrefix] ?? "cable";
+        let kind: SpriteKind = "other";
+        if (cv) kind = ({ hvcable_: "hv", mvcable_: "mv", lvcable_: "lv", excable_: "ex" } as Record<string, SubfloorKind>)[cv.statePrefix] ?? "cable";
         else if (c.AtmosPipeColor || c.PipeAppearance) kind = "pipe";
         else if (c.DisposalTube || (e.proto ?? "").includes("Disposal")) kind = "disposal";
         else if (sub) kind = "subfloor";

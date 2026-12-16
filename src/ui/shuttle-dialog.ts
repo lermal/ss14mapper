@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { readMapResponse } from "../map/import";
+import { readMapFile, readMapResponse } from "../map/import";
 import { listShuttles, type ShuttleFile } from "../pack/shuttles";
 import { dialog } from "./dialog";
 import { button, h } from "./icons";
@@ -30,6 +30,11 @@ export async function chooseShuttle(build: Fork): Promise<{ name: string; text: 
         list.inert = true;
         search.disabled = true;
         try {
+            const local = build.localMaps?.get(file.path);
+            if (local) {
+                close({ name, text: await readMapFile(local) });
+                return;
+            }
             const response = await fetch(file.url, { signal: request.signal });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             close({ name, text: await readMapResponse(response) });
@@ -58,7 +63,7 @@ export async function chooseShuttle(build: Fork): Promise<{ name: string; text: 
         list.replaceChildren();
         status.textContent = t("Loading maps…");
         try {
-            files = await listShuttles(build, request.signal);
+            files = build.localMaps ? [...build.localMaps.keys()].sort().map(path => ({ path, url: "" })) : await listShuttles(build, request.signal);
             loaded = true;
             render();
         } catch (error) {

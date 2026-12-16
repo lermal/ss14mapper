@@ -2,8 +2,8 @@
 // which prototypes the game fills (and the unfilled prototype they derive from), item sizes, entity storage
 // defaults and the size of an entity's bounds (EntityStorage.MaxSize is compared with it).
 import type { ContainerRules, WhitelistData } from "../../src/pack/format";
-import type { Checkout, Raw } from "./game";
-import { TYPE_FIELD } from "./game";
+import type { GameCheckout, Raw } from "./checkout";
+import { TYPE_FIELD } from "./checkout";
 import { prototypeFixtures } from "./physics";
 import { blank } from "./schemas";
 
@@ -18,12 +18,12 @@ const num = (v: unknown, fallback: number) => {
 const round = (v: number) => Math.round(v * 1e4) / 1e4;
 
 /** Code (comments blanked) of the sources whose path matches; a class may be split between client, server and shared files. */
-function source(game: Checkout, file: RegExp): string {
+function source(game: GameCheckout, file: RegExp): string {
     return game.csharp().filter((s) => file.test(s.file)).map((s) => blank(s.text).code).join("\n");
 }
 
 /** Value of a C# field initializer (`Name = <value>;`) in the sources matching `file`. */
-function initializer(game: Checkout, file: RegExp, name: string, value: RegExp): string | null {
+function initializer(game: GameCheckout, file: RegExp, name: string, value: RegExp): string | null {
     const m = new RegExp(`\\b${name}\\s*=\\s*${value.source}`).exec(source(game, file));
     return m ? (m[1] ?? m[0]) : null;
 }
@@ -63,7 +63,7 @@ function shapeBounds(shape: Raw | null | undefined): [number, number, number, nu
 }
 
 export class ContainerData {
-    constructor(private readonly game: Checkout) {}
+    constructor(private readonly game: GameCheckout) {}
 
     private readonly cache = new Map<string, { fills: boolean; plainBase?: string }>();
 
