@@ -31,6 +31,13 @@ export interface EditorView extends PickView {
 /** What a shape is drawn with: a tile (painted), an entity prototype (one per tile) or a decal (one per tile). */
 export type Brush = { kind: "tile" | "entity"; id: string } | { kind: "decal"; id: string; props: DecalProps };
 
+/** Inclusive dimensions on the starting grid, before symmetry adds copies. */
+export interface ShapeTiles extends GridPoint {
+    cells: Cell[];
+    width: number;
+    height: number;
+}
+
 /**
  * Where a decal lands for a cursor point (decals are placed by their bottom left corner, the cursor is their centre
  * for a one-tile decal). "tile": on the tile under the cursor, as the game's decal placer does with Snap on
@@ -860,14 +867,21 @@ export class Editor {
      * Tiles a shape covers between two world points: on the grid under the first point. `constrain` (Shift)
      * keeps lines to 45° steps and makes rectangles squares and ellipses circles.
      */
-    shapeTiles(kind: ShapeKind, filled: boolean, from: Point, to: Point, constrain = false): { grid: number; cells: Cell[] } | null {
+    shapeTiles(kind: ShapeKind, filled: boolean, from: Point, to: Point, constrain = false): ShapeTiles | null {
         const a = this.tileTarget(...from);
         if (!a) return null;
         const [lx, ly] = this.scene.toLocal(a.grid, ...to);
         const start: Cell = [a.x, a.y];
         let end: Cell = [Math.floor(lx), Math.floor(ly)];
         if (constrain) end = constrainEnd(kind, start, end);
-        return { grid: a.grid, cells: shapeCells(kind, filled, start, end) };
+        return {
+            grid: a.grid,
+            x: Math.min(start[0], end[0]),
+            y: Math.min(start[1], end[1]),
+            cells: shapeCells(kind, filled, start, end),
+            width: Math.abs(end[0] - start[0]) + 1,
+            height: Math.abs(end[1] - start[1]) + 1,
+        };
     }
 
     /**

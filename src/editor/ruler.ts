@@ -1,6 +1,7 @@
 import { language, t as translate } from "../i18n";
 import type { Point } from "./shapes";
 import type { OverlayContext } from "./selection-overlay";
+import type { ShapeTiles } from "./tools";
 import type { Scene } from "../render/scene";
 
 export type RulerSnap = "centers" | "corners" | "free";
@@ -74,4 +75,63 @@ export function drawRuler(c: OverlayContext, from: RulerPoint, to: RulerPoint, f
     g.fillStyle = "#dcf7ff";
     if (half > 8) g.fillText(label, x, y, half * 2 - 16);
     g.restore();
+}
+
+/** Dimension the outer tile edges, including the empty corners of lines and ellipses. */
+export function drawShapeRulers(c: OverlayContext, { grid, x, y, width, height }: ShapeTiles, controls: Point): void {
+    const { g, map, scene } = c;
+    const screen = (u: number, v: number) => map.screenAt(...scene.toWorld(grid, u, v));
+    const topLeft = screen(x, y + height), topRight = screen(x + width, y + height);
+    const bottomRight = screen(x + width, y);
+    g.save();
+    g.font = "bold 15px monospace";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineJoin = "round";
+    drawDimension(c, topLeft, topRight, width, height, controls);
+    drawDimension(c, topRight, bottomRight, height, width, controls);
+    g.restore();
+}
+
+/** Edges run clockwise on screen. Offset along their outward normal, even on rotated grids. */
+function drawDimension(c: OverlayContext, a: Point, b: Point, count: number, depth: number, controls: Point): void {
+    const { g } = c;
+    const dx = (b[0] - a[0]) / count, dy = (b[1] - a[1]) / count;
+    const step = Math.hypot(dx, dy);
+    const nx = dy / step, ny = -dx / step;
+    const label = String(count), half = g.measureText(label).width / 2;
+    const gap = 18, padding = 7 + Math.abs(nx) * half + Math.abs(ny) * 8;
+    const at = (i: number, offset: number): Point => [a[0] + i * dx + nx * offset, a[1] + i * dy + ny * offset];
+    const bottom = (x: number) => (x + half + 4 >= controls[0] ? controls[1] : c.height) - 12;
+    const fits = ([x, y]: Point) => x >= half + 4 && x <= c.width - half - 4 && y >= 12 && y <= bottom(x);
+
+    // Prefer top/right, then the opposite edge. If both are tight, draw just inside.
+    let offset = gap, direction = 1;
+    if (!fits(at(count / 2, gap + padding))) {
+        direction = -1;
+        offset = fits(at(count / 2, -depth * step - gap - padding)) ? -depth * step - gap : -gap;
+    }
+
+    g.beginPath();
+    g.moveTo(...at(0, offset));
+    g.lineTo(...at(count, offset));
+    for (const i of [0, count]) {
+        g.moveTo(...at(i, offset - 6));
+        g.lineTo(...at(i, offset + 6));
+    }
+    g.strokeStyle = "rgba(10, 17, 24, 0.8)";
+    g.lineWidth = 3;
+    g.stroke();
+    g.strokeStyle = "#b9dff5";
+    g.lineWidth = 1.5;
+    g.stroke();
+
+    const [x, y] = at(count / 2, offset + direction * padding);
+    const cx = Math.max(half + 4, Math.min(x, c.width - half - 4));
+    const cy = Math.max(12, Math.min(y, bottom(cx)));
+    g.strokeStyle = "#101b26";
+    g.lineWidth = 4;
+    g.strokeText(label, cx, cy);
+    g.fillStyle = "#edf5fa";
+    g.fillText(label, cx, cy);
 }

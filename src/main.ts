@@ -64,6 +64,7 @@ map.background = parallax;
 const picker = new ParallaxPicker();
 const controller = new EditorController({
     canvas: canvasEl,
+    mapControls: $("map-controls"),
     map,
     palette,
     keymap,
