@@ -58,7 +58,7 @@ import { decalSize, type MirrorAxis, type MirrorMode } from "./mirror";
 import { NodeOverlay, type NetworkFilter } from "./node-overlay";
 import { colorPipeNetwork } from "./pipe-network";
 import { loadPrefs, savePrefs } from "./prefs";
-import { drawRuler, rulerLabel, rulerPoint, type RulerPoint, type RulerSnap } from "./ruler";
+import { drawRuler, drawShapeRulers, rulerLabel, rulerPoint, type RulerPoint, type RulerSnap } from "./ruler";
 import { clipCounts, flipClip, clipText, readClip, type Clip, type PasteKnown } from "./clipboard";
 import { measureSelection, type SelectionMeasure } from "./selection-measure";
 import { cellOf, FILTER_KINDS, type Combine, type Kind, type SelectFilter } from "./selection";
@@ -67,7 +67,7 @@ import { PickMenu } from "../ui/pick-menu";
 import { decalCorners, drawArea, drawCellGhosts, drawGhostLayers, drawPasteGhost, outlineDecals, outlineEntities, outlineTiles, type GhostIcon, type OverlayContext } from "./selection-overlay";
 import type { Area, Point, ShapeKind } from "./shapes";
 import { MassCache, type MassMode } from "./mass-cache";
-import { Editor, decalBrushDefaults, type Brush, type DecalSnap, type GridPoint } from "./tools";
+import { Editor, decalBrushDefaults, type Brush, type DecalSnap, type GridPoint, type ShapeTiles } from "./tools";
 import { layerForOffset, layerGuides, layerPrototypes } from "./pipe-layers";
 export type { DecalSnap } from "./tools";
 import { arrow, arrowLength, bounds, forwardOnScreen, GridMass, gridLineRanges } from "./view-aids";
@@ -88,6 +88,7 @@ export interface Session {
 
 export interface ControllerElements {
     canvas: HTMLCanvasElement;
+    mapControls: HTMLElement;
     map: MapCanvas;
     palette: Palette;
     keymap: Keymap;
@@ -2390,10 +2391,15 @@ export class EditorController {
 
     /** The shape being drawn: its tiles with the brush's icon. */
     private drawShapeGhost(c: OverlayContext, g: Extract<Gesture, { kind: "shape" }>): void {
-        const s = this.session!;
         const shape = this.editor!.shapeTiles(g.shape, g.filled, g.start, g.end, g.constrain);
         if (!shape) return;
-        const { brush } = g;
+        this.drawShapeCells(c, shape, g.brush);
+        const controls = this.el.mapControls;
+        drawShapeRulers(c, shape, [controls.offsetLeft, controls.offsetTop]);
+    }
+
+    private drawShapeCells(c: OverlayContext, shape: ShapeTiles, brush: Brush): void {
+        const s = this.session!;
         if (this.mirrorMode !== "off") {
             const editor = this.editor!;
             const { grid, cells } = shape;

@@ -101,6 +101,18 @@ describe("mirror building", () => {
         expect(doc.serialize(now)).toBe(before);
     });
 
+    it("measures the original shape after snapping, before adding mirror copies", () => {
+        const { editor } = open();
+        editor.mirrorMode = "both";
+        const start: [number, number] = [3.8, 2.2], end: [number, number] = [-3.1, 0.9];
+        expect(editor.shapeTiles("rect", false, start, start)).toMatchObject({ width: 1, height: 1 });
+        expect(editor.shapeTiles("rect", true, start, end)).toMatchObject({ x: -4, y: 0, width: 8, height: 3 });
+        expect(editor.shapeTiles("ellipse", false, start, end, true)).toMatchObject({ x: -4, y: -5, width: 8, height: 8 });
+        const line = editor.shapeTiles("line", false, start, end, true);
+        expect(line).toMatchObject({ width: 8, height: 1 });
+        expect(line?.cells).toHaveLength(8);
+    });
+
     it("draws mirrored shapes and places the directional decal pair", () => {
         const { doc, editor, scene } = open();
         editor.mirrorMode = "horizontal";
